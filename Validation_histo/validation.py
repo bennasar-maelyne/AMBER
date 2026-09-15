@@ -26,7 +26,7 @@ from scipy.io import loadmat as _loadmat
 from scipy.spatial import Delaunay
 import h5py as _h5py
 
-from lut_utils import get_signal_curve_lut, extract_patient_curves
+from lut_utils import get_signal_curve_lut, extract_patient_curves, PATIENT_FILE_ID
 
 # %% [markdown]
 # # Load LUT
@@ -77,12 +77,12 @@ full_path_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 # DWI data
 data_p1 = _loadmat("./Patient_1/Combined/CON_0101SP_12072016_tumor_all.mat")
-data_p3 = _loadmat("./Patient_3/Combined/CON_03_V01_tumor_all.mat")
+data_p2 = _loadmat("./Patient_3/Combined/CON_03_V01_tumor_all.mat")
 df_p1   = extract_patient_curves(data_p1, slice_idx=36, center=(49, 49),
                                   roi_size=3, roi_type='square')
-df_p3   = extract_patient_curves(data_p3, slice_idx=31, center=(73, 28),
+df_p2   = extract_patient_curves(data_p2, slice_idx=31, center=(73, 28),
                                   roi_size=3, roi_type='square')
-dwi_map = {1: df_p1, 3: df_p3}
+dwi_map = {1: df_p1, 2: df_p2}
 
 # Spatial bootstrap JSON
 with open("signal_results_spatial_bootstrap.json", "r", encoding="utf-8") as _f:
@@ -144,7 +144,7 @@ def _histo_per_he(pat_key, td_key, bvals_dwi, he_filter=None):
 
 
 # H&E slide to use per patient in merged plots and sensitivity plots
-_he_filter = {1: ["H&E_2"], 3: None}   # Patient 1 → H&E_2 only; Patient 3 → all
+_he_filter = {1: ["H&E_2"], 2: None}   # Patient 1 → H&E_2 only; Patient 2 → all
 
 
 def _dwi_td(pat_id, TD_val):
@@ -226,9 +226,9 @@ for _, combo in combos.iterrows():
     roi_name = str(combo["ROI"])
 
     cell_path  = os.path.join(full_path_dir,
-                              f"Patient_{pat_id}_H&E_{he_plot}_exp_{exp_plot}.txt")
+                              f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he_plot}_exp_{exp_plot}.txt")
     annot_path = os.path.join(full_path_dir,
-                              f"Patient_{pat_id}_H&E_{he_plot}_annot.txt")
+                              f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he_plot}_annot.txt")
     if not os.path.exists(cell_path) or not os.path.exists(annot_path):
         print(f"[skip] Patient {pat_id} H&E {he_plot}: missing files.")
         continue
@@ -318,12 +318,18 @@ _FIG_DIR_VAL = os.path.join(os.path.dirname(os.path.abspath(__file__))
                              "..", "Paper", "Figures")
 os.makedirs(_FIG_DIR_VAL, exist_ok=True)
 
-_PUB_RC_VAL = {"font.family": "serif", "font.size": 11, "axes.linewidth": 0.8}
-_he_selected = {1: "H&E_2", 3: "H&E_1"}
+_PUB_RC_VAL = {"font.family": "serif", "font.size": 9, "axes.linewidth": 0.8}
+_he_selected = {1: "H&E_2", 2: "H&E_1"}
 _panel_labels = ["A", "B", "C", "D"]
 
+# Match the Word draft: full text width = 16.0 cm (Paper_v5.docx, A4, 2.5 cm margins).
+# No bbox_inches="tight" on savefig below, so this figsize is exactly the
+# exported physical size (tight_layout still avoids clipping).
+_FIG_WIDTH_IN_VAL = 16.0 / 2.54
+
 with plt.rc_context(_PUB_RC_VAL):
-    fig, axes = plt.subplots(2, 2, figsize=(11, 8.5), sharex=False, sharey=False)
+    fig, axes = plt.subplots(2, 2, figsize=(_FIG_WIDTH_IN_VAL, _FIG_WIDTH_IN_VAL * 1.10),
+                              sharex=False, sharey=False)
 
     for row_idx, pat_id in enumerate(Patient):
         pat_key  = f"Patient_{pat_id}"
@@ -341,12 +347,13 @@ with plt.rc_context(_PUB_RC_VAL):
             df_td     = _dwi_td(pat_id, TD_val)
             bvals_dwi = df_td["b"].to_numpy()
 
+            ax.set_box_aspect(1)
             ax.fill_between(df_td["b"],
                             df_td["signal"] - df_td["noise"],
                             df_td["signal"] + df_td["noise"],
                             color="#888888", alpha=0.25, label="DWI noise band")
             ax.plot(df_td["b"], df_td["signal"],
-                    "o-", color="#444444", lw=1.8, ms=5,
+                    "o-", color="#444444", lw=1.0, ms=3,
                     label="Measured DWI", zorder=5)
 
             sig_means_all, p_lows_all, p_highs_all = [], [], []
@@ -378,23 +385,23 @@ with plt.rc_context(_PUB_RC_VAL):
                             color="#2166ac", alpha=0.18,
                             label="Bootstrap 95% CI")
             ax.plot(bvals_dwi, sig_mean, "o-", color="#2166ac",
-                    lw=1.8, ms=5, zorder=4, label="Synthetic DWI (mean)")
+                    lw=1.0, ms=3, zorder=4, label="Synthetic DWI (mean)")
 
             ax.set_xlabel("$b$-value (ms/µm²)")
             ax.set_ylabel("Normalised signal $S/S_0$")
-            ax.set_title(f"Patient {pat_id} | TD = {TD_val} ms", fontsize=10.5)
+            ax.set_title(f"Patient {pat_id} | TD = {TD_val} ms", fontsize=9)
+            ax.set_title(f'({_panel_labels[panel_idx]})', loc="left",
+                         fontsize=12, fontweight="bold")
             ax.grid(True, alpha=0.2, lw=0.6)
             for spine in ("top", "right"):
                 ax.spines[spine].set_visible(False)
-            ax.text(0.03, 0.97, f'({_panel_labels[panel_idx]})', transform=ax.transAxes,
-                    va="top", ha="left", fontsize=11, fontweight="bold")
 
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False,
-               fontsize=10, bbox_to_anchor=(0.5, -0.02))
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.legend(handles, labels, loc="lower center", ncol=2, frameon=False,
+               fontsize=9, bbox_to_anchor=(0.5, 0.02))
+    fig.tight_layout(rect=(0, 0.14, 1, 1))
     fname = os.path.join(_FIG_DIR_VAL, "fig6_merged_signal_combined.png")
-    fig.savefig(fname, dpi=300, bbox_inches="tight")
+    fig.savefig(fname, dpi=300)
     print(f"Saved: {fname}")
     plt.show()
 
@@ -540,7 +547,7 @@ for _, row in df_summary.iterrows():
     r3D_r  = float(row["r3D_vivo (µm)"])
 
     cell_path = os.path.join(full_path_dir,
-                             f"Patient_{pat_id}_H&E_{he_r}_exp_{exp_val}.txt")
+                             f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he_r}_exp_{exp_val}.txt")
     if not os.path.exists(cell_path):
         continue
     df_cells_r = pd.read_csv(cell_path, sep='\t', engine='python')

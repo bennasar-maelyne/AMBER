@@ -29,7 +29,7 @@ from scipy.spatial import Delaunay
 
 # %%
 H_E=[1, 2]
-Patient=[1, 3]
+Patient=[1, 2]
 expansion=[3, 3.5, 4]
 
 dir=os.getcwd()
@@ -44,7 +44,7 @@ for pat_id in Patient:
     den=0
     for he in H_E:
         for coef in expansion:
-            text_file=f"Patient_{pat_id}_H&E_{he}_exp_{coef}.txt"
+            text_file=f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{coef}.txt"
             file_path=os.path.join(full_path_dir, text_file)
             if not os.path.exists(file_path):
                 print(f"No file named {text_file} in {full_path_dir}")
@@ -127,7 +127,7 @@ for pat_id in Patient:
 
 # %%
 H_E=[1, 2]
-Patient=[1, 3]
+Patient=[1, 2]
 expansion=[3, 3.5, 4]
 
 dir=os.getcwd()
@@ -140,7 +140,7 @@ for pat_id in Patient:
 
     for he in H_E:
         for coef in expansion:
-            text_file=f"Patient_{pat_id}_H&E_{he}_exp_{coef}.txt"
+            text_file=f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{coef}.txt"
             file_path=os.path.join(full_path_dir, text_file)
 
             if not os.path.exists(file_path):
@@ -189,7 +189,7 @@ for pat_id in Patient:
 # %%
 if not os.path.exists("roi_results.json"):
     H_E = [1, 2]
-    Patient = [1, 3]
+    Patient = [1, 2]
     expansion = [3, 3.5, 4]
 
     allowed_ROI = {"ROI1", "ROI2", "ROI3", "ROI4"}
@@ -210,7 +210,7 @@ if not os.path.exists("roi_results.json"):
 
                 results_json[f"Patient_{pat_id}"][f"H&E_{he}"][f"exp_{coef}"] = {}
 
-                text_file = f"Patient_{pat_id}_H&E_{he}_exp_{coef}.txt"
+                text_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{coef}.txt"
                 file_path = os.path.join(full_path_dir, text_file)
 
                 if not os.path.exists(file_path):
@@ -291,7 +291,7 @@ if not os.path.exists("density_results.json"):
             density_json[f"Patient_{pat_id}"][f"H&E_{he}"] = {}
             for exp in expansion:
                 density_json[f"Patient_{pat_id}"][f"H&E_{he}"][f"exp_{exp}"]={}
-                annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+                annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
                 annot_path = os.path.join(full_path_dir, annot_file)
                 if not os.path.exists(annot_path):
                     print(f"No file named {annot_file} in {full_path_dir}")
@@ -305,7 +305,7 @@ if not os.path.exists("density_results.json"):
                 areas = df_annot_sorted["Area µm^2"].to_numpy()
                 
                 # Cell data
-                patient_file = f"Patient_{pat_id}_H&E_{he}_exp_{exp}.txt"
+                patient_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp}.txt"
                 patient_path = os.path.join(full_path_dir, patient_file)
                 if not os.path.exists(patient_path):
                     print(f"No file named {patient_file} in {full_path_dir}")
@@ -710,68 +710,22 @@ def plot_dex_inference(result, ax=None, title=""):
 
 # %%
 # ── Load DWI data (mirrored from combined.ipynb) ────────────────────────────
-
-def extract_patient_curves(data_dict, slice_idx, center, roi_size, roi_type='square'):
-    """Extraction of the DWI curves for a given patient and slice, with noise envelope."""
-    full_brain  = np.transpose(data_dict["fullbrain_all"], (0, 2, 1, 3))
-    signal_slice = full_brain[:, :, slice_idx, :]
-
-    noise_data  = np.transpose(data_dict["noisemap_all"], (0, 2, 1, 3))
-    noise_slice = noise_data[:, :, slice_idx, :]
-
-    H, W, num_b_volumes = signal_slice.shape
-
-    b_values     = data_dict["bv_all"].flatten()
-    zero_idx     = np.where(b_values == 0)[0]
-    split_points = np.concatenate(([-1], zero_idx, [len(b_values)]))
-
-    blocks = []
-    for i in range(len(split_points) - 1):
-        block = b_values[split_points[i] + 1 : split_points[i + 1]]
-        if len(block) > 0:
-            blocks.append(block)
-
-    final_bvalues = [b for block in blocks for b in block]
-    ind_mid       = len(blocks[0]) + len(blocks[1])
-
-    Y, X = np.ogrid[:H, :W]
-    if roi_type == 'square':
-        mask = (
-            (Y >= center[0] - roi_size) & (Y <= center[0] + roi_size) &
-            (X >= center[1] - roi_size) & (X <= center[1] + roi_size)
-        )
-    else:
-        mask = np.sqrt((Y - center[0])**2 + (X - center[1])**2) <= roi_size
-
-    noise_factor = 1 / np.sqrt(32)
-    mean_signals, std_signals, mean_noise = [], [], []
-    for i in range(num_b_volumes):
-        mean_signals.append(np.nanmean(signal_slice[:, :, i][mask]))
-        std_signals.append(np.nanstd(signal_slice[:, :, i][mask]))
-        mean_noise.append(np.nanmean(noise_slice[:, :, i][mask]) * noise_factor)
-
-    df = pd.DataFrame({
-        'b_value': final_bvalues,
-        'signal':  mean_signals,
-        'std':     std_signals,
-        'noise':   mean_noise,
-    })
-    td_col = ['19ms'] * ind_mid + ['49ms'] * (len(final_bvalues) - ind_mid)
-    df['TD'] = td_col
-    return df
-
+# extract_patient_curves now lives in lut_utils.py (single source of truth,
+# shared with validation.py) — see that module's docstring for the corrected
+# noise model (per-b n_directions, no ROI-voxel-count division).
+from lut_utils import extract_patient_curves, PATIENT_FILE_ID
 
 # Load .mat files
 from scipy.io import loadmat as _loadmat
 data_p1 = _loadmat("./Patient_1/Combined/CON_0101SP_12072016_tumor_all.mat")
-data_p3 = _loadmat("./Patient_3/Combined/CON_03_V01_tumor_all.mat")
+data_p2 = _loadmat("./Patient_3/Combined/CON_03_V01_tumor_all.mat")
 
 # Extract DWI curves (same ROI centres as combined.ipynb)
 df_p1 = extract_patient_curves(data_p1, slice_idx=36, center=(49, 49), roi_size=3, roi_type='square')
-df_p3 = extract_patient_curves(data_p3, slice_idx=31, center=(73, 28), roi_size=3, roi_type='square')
+df_p2 = extract_patient_curves(data_p2, slice_idx=31, center=(73, 28), roi_size=3, roi_type='square')
 
 print("df_p1:", df_p1.shape, "| TDs:", df_p1['TD'].unique())
-print("df_p3:", df_p3.shape, "| TDs:", df_p3['TD'].unique())
+print("df_p2:", df_p2.shape, "| TDs:", df_p2['TD'].unique())
 
 # %%
 # ── Run Dex inference on one ROI ────────────────────────────────────────────
@@ -785,10 +739,10 @@ he       = 1
 exp      = 3
 roi_name = "ROI3"
 TD_val   = 19
-df_dwi   = df_p3    # df_p1 for Patient 1, df_p3 for Patient 3
+df_dwi   = df_p2    # df_p1 for Patient 1, df_p2 for Patient 2
 
-cell_file  = f"Patient_{pat_id}_H&E_{he}_exp_{exp}.txt"
-annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+cell_file  = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp}.txt"
+annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
 df_cells   = pd.read_csv(os.path.join(full_path_dir, cell_file),  sep='\t', engine='python')
 df_annot   = pd.read_csv(os.path.join(full_path_dir, annot_file), sep='\t', engine='python')
 
@@ -1082,8 +1036,14 @@ def infer_joint_kdet(df_dwi, cell_areas, max_calipers, min_calipers,
     This reduces the grid from n_k × n_D² to n_k × 2×n_D evaluations.
 
     CI uses the joint 3-parameter threshold: Δχ²(3, 0.95) = 7.815.
-    Marginal CIs for each parameter are obtained by projecting the joint
-    3D CI region onto each axis.
+    Marginal CIs for each parameter are obtained by profile likelihood:
+    for each candidate value of the parameter of interest, the other two
+    parameters are re-minimised (not fixed at their global best-fit value)
+    before evaluating chi2. This is the correct profile-likelihood
+    projection of the joint 3D CI region onto each axis (Wilks 1938) --
+    fixing the nuisance parameters at their unconditional best fit instead
+    of re-optimising them would understate the CI whenever parameters are
+    correlated (k_det is correlated with both Dex_19 and Dex_49 here).
 
     Parameters
     ----------
@@ -1212,10 +1172,19 @@ def infer_joint_kdet(df_dwi, cell_areas, max_calipers, min_calipers,
     k_det_ci = _ci_bounds_interp(k_det_grid, total_per_k, chi2_total, delta_3,
                                   warn_label=f"{fig_label or ''} k_det")
 
-    # Marginal Dex_19 / Dex_49 CI at best k_det
-    Dex_19_ci = _ci_bounds_interp(Dex_grid, chi2_map_19[i_best], chi2_19_min, delta_3,
+    # Marginal Dex_19 / Dex_49 CI: TRUE profile, not a slice at k_det_best.
+    # For each candidate Dex_19, re-minimise over k_det (letting k_det
+    # compensate along the k_det-Dex_19 correlation) before reading chi2 --
+    # this is the profile-likelihood projection of the joint 3D region onto
+    # the Dex_19 axis, as documented above and in the figure legend. A slice
+    # at the single best-fit k_det underestimates the width whenever k_det
+    # and Dex are correlated (see identifiability.py corner plots).
+    profile_19 = np.nanmin(chi2_map_19 + loss_49_per_k[:, None], axis=0)  # (n_Dex,)
+    profile_49 = np.nanmin(chi2_map_49 + loss_19_per_k[:, None], axis=0)  # (n_Dex,)
+
+    Dex_19_ci = _ci_bounds_interp(Dex_grid, profile_19, chi2_total, delta_3,
                                    warn_label=f"{fig_label or ''} Dex_19")
-    Dex_49_ci = _ci_bounds_interp(Dex_grid, chi2_map_49[i_best], chi2_49_min, delta_3,
+    Dex_49_ci = _ci_bounds_interp(Dex_grid, profile_49, chi2_total, delta_3,
                                    warn_label=f"{fig_label or ''} Dex_49")
 
     # --- 6. Visualisation (publication style) ---
@@ -1240,13 +1209,13 @@ def infer_joint_kdet(df_dwi, cell_areas, max_calipers, min_calipers,
                 va="top", ha="left", fontsize=11, fontweight="bold")
 
         ax = axes[1]
-        ax.plot(Dex_grid, chi2_map_19[i_best] - chi2_19_min,
+        ax.plot(Dex_grid, profile_19 - chi2_total,
                 color="#4393c3", lw=1.8)
         ax.axhline(delta_3, **_ci_kw)
         ax.axvline(Dex_19_best, **_best_kw,
                    label=f"$D_{{ex,19}}$ = {Dex_19_best:.3f} µm²/ms")
         ax.set_xlabel("$D_{ex}$ (µm²/ms)")
-        ax.set_ylabel("$\\Delta\\chi^2$  (TD = 19 ms)")
+        ax.set_ylabel("$\\Delta\\chi^2$  (TD = 19 ms, profiled over $k_{det}$)")
         ax.set_xlim(1.0, 3.0)
         ax.legend(fontsize=8.5, frameon=False)
         ax.grid(True, alpha=0.2, lw=0.6)
@@ -1255,13 +1224,13 @@ def infer_joint_kdet(df_dwi, cell_areas, max_calipers, min_calipers,
                 va="top", ha="left", fontsize=11, fontweight="bold")
 
         ax = axes[2]
-        ax.plot(Dex_grid, chi2_map_49[i_best] - chi2_49_min,
+        ax.plot(Dex_grid, profile_49 - chi2_total,
                 color="#d6604d", lw=1.8)
         ax.axhline(delta_3, **_ci_kw)
         ax.axvline(Dex_49_best, **_best_kw,
                    label=f"$D_{{ex,49}}$ = {Dex_49_best:.3f} µm²/ms")
         ax.set_xlabel("$D_{ex}$ (µm²/ms)")
-        ax.set_ylabel("$\\Delta\\chi^2$  (TD = 49 ms)")
+        ax.set_ylabel("$\\Delta\\chi^2$  (TD = 49 ms, profiled over $k_{det}$)")
         ax.set_xlim(1.0, 3.0)
         ax.legend(fontsize=8.5, frameon=False)
         ax.grid(True, alpha=0.2, lw=0.6)
@@ -1522,7 +1491,7 @@ k_det_grid_inf = np.linspace(0.05, 1.0, 50)
 slice_width_um = 4
 
 # Map patient id → DWI dataframe
-dwi_map = {1: df_p1, 3: df_p3}
+dwi_map = {1: df_p1, 2: df_p2}
 
 summary_rows = []
 
@@ -1533,8 +1502,8 @@ for pat_id in Patient:
         continue
 
     for he in H_E:
-        cell_file  = f"Patient_{pat_id}_H&E_{he}_exp_{exp_infer}.txt"
-        annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+        cell_file  = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp_infer}.txt"
+        annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
         cell_path  = os.path.join(full_path_dir, cell_file)
         annot_path = os.path.join(full_path_dir, annot_file)
 
@@ -1643,8 +1612,8 @@ for pat_id in Patient:
         continue
 
     for he in H_E:
-        cell_file  = f"Patient_{pat_id}_H&E_{he}_exp_{exp_infer}.txt"
-        annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+        cell_file  = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp_infer}.txt"
+        annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
         cell_path  = os.path.join(full_path_dir, cell_file)
         annot_path = os.path.join(full_path_dir, annot_file)
         if not os.path.exists(cell_path) or not os.path.exists(annot_path):
@@ -1728,7 +1697,7 @@ else:
 
 from scipy import stats as scipy_stats
 
-dwi_map    = {1: df_p1, 3: df_p3}
+dwi_map    = {1: df_p1, 2: df_p2}
 all_resid  = []          # all normalised residuals pooled
 bval_resid = []          # corresponding b-values
 label_resid = []         # "PatX|H&EY|ROIZ|TDw" for colour coding
@@ -1744,8 +1713,8 @@ for _, row in df_summary.iterrows():
     k_r      = k_r_fixed   # from the inference cell above
 
     # Reload cell data to get std_r3D_vivo
-    cell_file  = f"Patient_{pat_id}_H&E_{he}_exp_{exp_infer}.txt"
-    annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+    cell_file  = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp_infer}.txt"
+    annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
     df_cells   = pd.read_csv(os.path.join(full_path_dir, cell_file),  sep='\t', engine='python')
     df_annot   = pd.read_csv(os.path.join(full_path_dir, annot_file), sep='\t', engine='python')
     df_roi     = df_cells[df_cells["Parent"] == roi_name]
@@ -2047,8 +2016,8 @@ for pat_id in Patient:
     if df_dwi_pat is None:
         continue
     for he in H_E:
-        cell_file  = f"Patient_{pat_id}_H&E_{he}_exp_{exp_infer}.txt"
-        annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+        cell_file  = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp_infer}.txt"
+        annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
         cell_path  = os.path.join(full_path_dir, cell_file)
         annot_path = os.path.join(full_path_dir, annot_file)
         if not os.path.exists(cell_path) or not os.path.exists(annot_path):
@@ -2150,8 +2119,8 @@ for pat_id in Patient:
     print(f"\n  Patient {pat_id} — k_det fixed = {k_fixed:.3f}")
 
     for he in H_E:
-        cell_file  = f"Patient_{pat_id}_H&E_{he}_exp_{exp_infer}.txt"
-        annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+        cell_file  = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp_infer}.txt"
+        annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
         cell_path  = os.path.join(full_path_dir, cell_file)
         annot_path = os.path.join(full_path_dir, annot_file)
         if not os.path.exists(cell_path) or not os.path.exists(annot_path):
@@ -2566,8 +2535,8 @@ he      = 2
 exp     = 3
 roi_name = "ROI2"
 
-cell_file = f"Patient_{pat_id}_H&E_{he}_exp_{exp}.txt"
-annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+cell_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp}.txt"
+annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
 
 df_cells = pd.read_csv(os.path.join(full_path_dir, cell_file), sep='\t', engine='python')
 df_annot = pd.read_csv(os.path.join(full_path_dir, annot_file), sep='\t', engine='python')
@@ -2782,7 +2751,7 @@ diag_bval     = 1.5     # representative b-value (ms/µm²)
 diag_TD       = 19      # diffusion time (ms)
 n_boot_diag   = 300
 slice_width_um = 4
-Dex_per_patient = {1: 2.4, 3: 2.4}   # best-estimate Dex per patient
+Dex_per_patient = {1: 2.4, 2: 2.4}   # best-estimate Dex per patient
 
 tri = Delaunay(params_lut)
 
@@ -2793,8 +2762,8 @@ for pat_id in Patient:
     dex_central = Dex_per_patient.get(pat_id, 2.2)
 
     for he in H_E:
-        cell_file  = f"Patient_{pat_id}_H&E_{he}_exp_{diag_exp}.txt"
-        annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+        cell_file  = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{diag_exp}.txt"
+        annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
         cell_path  = os.path.join(full_path_dir, cell_file)
         annot_path = os.path.join(full_path_dir, annot_file)
 
@@ -3267,7 +3236,7 @@ if not os.path.exists(SPATIAL_BOOTSTRAP_FILE) and _RUN_BOOTSTRAP:
                 spatial_json[f"Patient_{pat_id}"][f"H&E_{he}"][f"exp_{exp}"] = {}
 
                 # Load full-slide cell file (all ROIs combined)
-                annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+                annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
                 annot_path = os.path.join(full_path_dir, annot_file)
                 if not os.path.exists(annot_path):
                     continue
@@ -3280,7 +3249,7 @@ if not os.path.exists(SPATIAL_BOOTSTRAP_FILE) and _RUN_BOOTSTRAP:
                       f"(from min area={np.min(areas):.0f}µm²) | "
                       f"annotations={list(df_annot_sorted['Name'].unique())}")
 
-                cell_file = f"Patient_{pat_id}_H&E_{he}_exp_{exp}.txt"
+                cell_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp}.txt"
                 cell_path = os.path.join(full_path_dir, cell_file)
                 if not os.path.exists(cell_path):
                     continue
@@ -3369,7 +3338,7 @@ SHRINKAGE_SPATIAL_FILE = "signal_results_spatial_bootstrap_shrinkage.json"
 if not os.path.exists(SHRINKAGE_SPATIAL_FILE):
 
     k_values     = [1.0, 0.9, 0.8, 0.7]
-    Dex_options  = [2.4, 2.4]  # patient 1, patient 3
+    Dex_options  = [2.4, 2.4]  # patient 1, patient 2
     bval_options = [
         [0.05, 0.35, 0.8, 1.5, 2.4, 3.45, 4.75, 6],
         [0.2, 0.95, 2.3, 4.25, 6.75, 9.85, 13.5, 17.8]
@@ -3389,7 +3358,7 @@ if not os.path.exists(SHRINKAGE_SPATIAL_FILE):
             for exp in expansion:
                 shrinkage_spatial_json[f"Patient_{pat_id}"][f"H&E_{he}"][f"exp_{exp}"] = {}
 
-                annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+                annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
                 annot_path = os.path.join(full_path_dir, annot_file)
                 if not os.path.exists(annot_path):
                     continue
@@ -3398,7 +3367,7 @@ if not os.path.exists(SHRINKAGE_SPATIAL_FILE):
                 areas           = df_annot_sorted["Area µm^2"].to_numpy()
                 roi_size_um     = np.sqrt(np.min(areas)) / 2
 
-                cell_file = f"Patient_{pat_id}_H&E_{he}_exp_{exp}.txt"
+                cell_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp}.txt"
                 cell_path = os.path.join(full_path_dir, cell_file)
                 if not os.path.exists(cell_path):
                     continue
@@ -3488,7 +3457,7 @@ if not os.path.exists(BOOTSTRAP_FILE):
                 bootstrap_json[f"Patient_{pat_id}"][f"H&E_{he}"][f"exp_{exp}"] = {}
 
                 # Loading Qupath data
-                annot_file = f"Patient_{pat_id}_H&E_{he}_annot.txt"
+                annot_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt"
                 annot_path = os.path.join(full_path_dir, annot_file)
                 if not os.path.exists(annot_path):
                     continue
@@ -3498,7 +3467,7 @@ if not os.path.exists(BOOTSTRAP_FILE):
                 names  = df_annot_sorted["Name"].to_numpy()
                 areas  = df_annot_sorted["Area µm^2"].to_numpy()
 
-                cell_file = f"Patient_{pat_id}_H&E_{he}_exp_{exp}.txt"
+                cell_file = f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp}.txt"
                 cell_path = os.path.join(full_path_dir, cell_file)
                 if not os.path.exists(cell_path):
                     continue

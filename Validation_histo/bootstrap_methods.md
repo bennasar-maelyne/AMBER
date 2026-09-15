@@ -22,10 +22,10 @@ Variability due to cell measurement noise and cell-size variability *within* a s
 | 1 | 2 | ROI1 | 3179 | 0.369 | [0.364, 0.373] | 0.154 | [0.149, 0.158] | 0.0089 |
 | 1 | 2 | ROI2 | 9926 | 0.277 | [0.275, 0.279] | 0.134 | [0.123, 0.144] | 0.0217 |
 | 1 | 2 | ROI3 | 2935 | 0.201 | [0.198, 0.203] | 0.122 | [0.119, 0.125] | 0.0060 |
-| 3 | 1 | ROI1 |  990 | 0.589 | [0.576, 0.603] | 0.196 | [0.194, 0.197] | 0.0034 |
-| 3 | 1 | ROI2 | 1032 | 0.598 | [0.584, 0.612] | 0.199 | [0.198, 0.200] | 0.0021 |
-| 3 | 1 | ROI3 | 1176 | 0.509 | [0.500, 0.519] | 0.196 | [0.195, 0.197] | 0.0021 |
-| 3 | 1 | ROI4 |  955 | 0.424 | [0.415, 0.432] | 0.196 | [0.194, 0.197] | 0.0030 |
+| 2 | 1 | ROI1 |  990 | 0.589 | [0.576, 0.603] | 0.196 | [0.194, 0.197] | 0.0034 |
+| 2 | 1 | ROI2 | 1032 | 0.598 | [0.584, 0.612] | 0.199 | [0.198, 0.200] | 0.0021 |
+| 2 | 1 | ROI3 | 1176 | 0.509 | [0.500, 0.519] | 0.196 | [0.195, 0.197] | 0.0021 |
+| 2 | 1 | ROI4 |  955 | 0.424 | [0.415, 0.432] | 0.196 | [0.194, 0.197] | 0.0030 |
 
 The CI widths are narrow (0.002–0.022), confirming that intra-ROI cell measurement variability contributes little to signal uncertainty for most ROIs. ROI2 of Patient 1 H&E 2 is an exception (CI = 0.022), driven by its large cell count and wider f range.
 
@@ -53,12 +53,12 @@ Variability due to the **choice of which anatomical region** to sample — i.e.,
 |---|---|---|---|---|---|---|
 | 1 | 1 | 1 | — | — | — | skipped (< 2 ROIs) |
 | 1 | 2 | 3 | 0.137 | [0.122, 0.154] | 0.032 | |
-| 3 | 1 | 4 | 0.197 | [0.196, 0.199] | 0.0036 | |
+| 2 | 1 | 4 | 0.197 | [0.196, 0.199] | 0.0036 | |
 
 **CI width ratio (inter / intra median):**
 - Patient 1, H&E 1 : ratio = n/a — only 1 ROI available, intra dominates by default
 - Patient 1, H&E 2 : ratio = **3.58** — spatial variability between ROIs dominates
-- Patient 3, H&E 1 : ratio = **1.43** — spatial variability slightly dominates
+- Patient 2, H&E 1 : ratio = **1.43** — spatial variability slightly dominates
 
 The inter-ROI CI is systematically wider than the intra-ROI CI where multiple ROIs are available, confirming that the *choice of which region to sample* is the dominant source of uncertainty, not cell measurement noise.
 
@@ -113,17 +113,17 @@ Results are reported at b = 1.3 ms/µm² (mid-range, most sensitive b-value) for
 | 1 | 2 | 3.5 | 49 | 1.886 | 0.239 | [0.190, 0.265] | 0.075 | 0.075 |
 | 1 | 2 | 4   | 19 | 1.971 | 0.199 | [0.177, 0.216] | 0.039 | 0.041 |
 | 1 | 2 | 4   | 49 | 1.886 | 0.242 | [0.219, 0.261] | 0.042 | 0.042 |
-| 3 | 1 | 3   | 19 | 1.858 | 0.248 | [0.193, 0.260] | 0.068 | 0.068 |
-| 3 | 1 | 3   | 49 | 1.639 | 0.308 | [0.260, 0.314] | 0.055 | 0.069 |
-| 3 | 1 | 3.5 | 19 | 1.858 | 0.240 | [0.191, 0.248] | 0.056 | 0.069 |
-| 3 | 1 | 3.5 | 49 | 1.639 | 0.301 | [0.240, 0.309] | 0.069 | 0.069 |
-| 3 | 1 | 4   | 19 | 1.858 | 0.232 | [0.207, 0.245] | 0.038 | 0.051 |
-| 3 | 1 | 4   | 49 | 1.639 | 0.293 | [0.242, 0.305] | 0.063 | 0.068 |
+| 2 | 1 | 3   | 19 | 1.858 | 0.248 | [0.193, 0.260] | 0.068 | 0.068 |
+| 2 | 1 | 3   | 49 | 1.639 | 0.308 | [0.260, 0.314] | 0.055 | 0.069 |
+| 2 | 1 | 3.5 | 19 | 1.858 | 0.240 | [0.191, 0.248] | 0.056 | 0.069 |
+| 2 | 1 | 3.5 | 49 | 1.639 | 0.301 | [0.240, 0.309] | 0.069 | 0.069 |
+| 2 | 1 | 4   | 19 | 1.858 | 0.232 | [0.207, 0.245] | 0.038 | 0.051 |
+| 2 | 1 | 4   | 49 | 1.639 | 0.293 | [0.242, 0.305] | 0.063 | 0.068 |
 
 **Key observations:**
 - **Patient 1, H&E 1** shows very narrow CIs (width ≤ 0.008), indicating low spatial heterogeneity — the tissue is relatively homogeneous at this slide location.
 - **Patient 1, H&E 2** shows substantially wider CIs (up to 0.075), consistent with the inter-ROI bootstrap result for this slide (ratio = 3.58), confirming high spatial variability between regions.
-- **Patient 3, H&E 1** shows intermediate CIs (0.038–0.069), also consistent with its inter-ROI ratio of 1.43.
+- **Patient 2, H&E 1** shows intermediate CIs (0.038–0.069), also consistent with its inter-ROI ratio of 1.43.
 - CI widths peak around b = 1.3–1.4 ms/µm² and decrease at higher b-values in absolute terms (at high b the signal itself is very small). In relative terms the uncertainty is largest at high b.
 - The expansion coefficient has a moderate effect: exp = 3.5 consistently produces the widest CIs, while exp = 4 produces the narrowest, suggesting that the largest expansion amplifies spatial heterogeneity through a wider r distribution.
 
@@ -162,14 +162,14 @@ Inference method: Rician NLL minimisation on a 2D grid (Dex, k_det), exp = 3, k_
 | 1 | 2 | ROI2 | 49 | 1.905 | 0.302 | 0.277 | 0.084 | 7.59 | [1.867, 1.943] | [0.205, 0.341] |
 | 1 | 2 | ROI3 | 19 | 1.943 | 0.496 | 0.201 | 0.100 | 6.89 | [1.905, 1.981] | [0.438, 0.573] |
 | 1 | 2 | ROI3 | 49 | 1.867 | 0.341 | 0.201 | 0.068 | 6.89 | [1.829, 1.905] | [0.263, 0.399] |
-| 3 | 1 | ROI1 | 19 | 1.867 | 0.380 | 0.588 | 0.223 | 6.71 | [1.791, 1.943] | [0.321, 0.399] |
-| 3 | 1 | ROI1 | 49 | 1.639 | 0.205 | 0.588 | 0.121 | 6.71 | [1.601, 1.677] | [0.166, 0.224] |
-| 3 | 1 | ROI2 | 19 | 1.867 | 0.360 | 0.598 | 0.215 | 6.54 | [1.829, 1.943] | [0.341, 0.380] |
-| 3 | 1 | ROI2 | 49 | 1.639 | 0.186 | 0.598 | 0.111 | 6.54 | [1.563, 1.677] | [0.147, 0.205] |
-| 3 | 1 | ROI3 | 19 | 1.829 | 0.418 | 0.509 | 0.213 | 6.66 | [1.791, 1.943] | [0.380, 0.457] |
-| 3 | 1 | ROI3 | 49 | 1.639 | 0.244 | 0.509 | 0.124 | 6.66 | [1.601, 1.677] | [0.205, 0.263] |
-| 3 | 1 | ROI4 | 19 | 1.867 | 0.515 | 0.425 | 0.219 | 6.59 | [1.791, 1.905] | [0.457, 0.535] |
-| 3 | 1 | ROI4 | 49 | 1.639 | 0.302 | 0.425 | 0.128 | 6.59 | [1.601, 1.677] | [0.263, 0.321] |
+| 2 | 1 | ROI1 | 19 | 1.867 | 0.380 | 0.588 | 0.223 | 6.71 | [1.791, 1.943] | [0.321, 0.399] |
+| 2 | 1 | ROI1 | 49 | 1.639 | 0.205 | 0.588 | 0.121 | 6.71 | [1.601, 1.677] | [0.166, 0.224] |
+| 2 | 1 | ROI2 | 19 | 1.867 | 0.360 | 0.598 | 0.215 | 6.54 | [1.829, 1.943] | [0.341, 0.380] |
+| 2 | 1 | ROI2 | 49 | 1.639 | 0.186 | 0.598 | 0.111 | 6.54 | [1.563, 1.677] | [0.147, 0.205] |
+| 2 | 1 | ROI3 | 19 | 1.829 | 0.418 | 0.509 | 0.213 | 6.66 | [1.791, 1.943] | [0.380, 0.457] |
+| 2 | 1 | ROI3 | 49 | 1.639 | 0.244 | 0.509 | 0.124 | 6.66 | [1.601, 1.677] | [0.205, 0.263] |
+| 2 | 1 | ROI4 | 19 | 1.867 | 0.515 | 0.425 | 0.219 | 6.59 | [1.791, 1.905] | [0.457, 0.535] |
+| 2 | 1 | ROI4 | 49 | 1.639 | 0.302 | 0.425 | 0.128 | 6.59 | [1.601, 1.677] | [0.263, 0.321] |
 
 **Per-patient consensus (median over ROIs and H&E, from df_summary):**
 
@@ -177,13 +177,13 @@ Inference method: Rician NLL minimisation on a 2D grid (Dex, k_det), exp = 3, k_
 |---|---|---|---|---|---|---|---|
 | 1 | 19 | 1.943 | [1.943, 2.057] | 0.389 | [0.166, 0.496] | 0.102 | 6.96 |
 | 1 | 49 | 1.886 | [1.867, 1.905] | 0.244 | [0.128, 0.341] | 0.070 | 6.96 |
-| 3 | 19 | 1.867 | [1.829, 1.867] | 0.399 | [0.360, 0.515] | 0.217 | 6.62 |
-| 3 | 49 | 1.639 | [1.639, 1.639] | 0.224 | [0.186, 0.302] | 0.122 | 6.62 |
+| 2 | 19 | 1.867 | [1.829, 1.867] | 0.399 | [0.360, 0.515] | 0.217 | 6.62 |
+| 2 | 49 | 1.639 | [1.639, 1.639] | 0.224 | [0.186, 0.302] | 0.122 | 6.62 |
 
 **Observations:**
-- Dex is consistently around 1.9 µm²/ms for both patients at TD=19 ms, and lower at TD=49 ms (1.886 for Patient 1, 1.639 for Patient 3), suggesting a slight apparent diffusion time dependence, consistent with restricted diffusion.
+- Dex is consistently around 1.9 µm²/ms for both patients at TD=19 ms, and lower at TD=49 ms (1.886 for Patient 1, 1.639 for Patient 2), suggesting a slight apparent diffusion time dependence, consistent with restricted diffusion.
 - k_det is well below 1.0 for all ROIs (range 0.13–0.52), indicating that histological cell detection systematically underestimates the true voxel cell density. This is expected given QuPath's detection threshold and the 2D-to-3D projection.
-- f_eff (effective volume fraction after k_det correction) is substantially lower than f_vivo, with Patient 3 showing higher f_eff (0.11–0.22) than Patient 1 (0.07–0.14), consistent with the denser tumour phenotype of Patient 3.
-- The Dex consensus values used in the spatial bootstrap (Dex_1.971 for Patient 1 and Dex_1.858/1.639 for Patient 3) are consistent with these inferred values.
+- f_eff (effective volume fraction after k_det correction) is substantially lower than f_vivo, with Patient 2 showing higher f_eff (0.11–0.22) than Patient 1 (0.07–0.14), consistent with the denser tumour phenotype of Patient 2.
+- The Dex consensus values used in the spatial bootstrap (Dex_1.971 for Patient 1 and Dex_1.858/1.639 for Patient 2) are consistent with these inferred values.
 
 The spatial bootstrap CIs reported in the previous section were computed using these consensus Dex values. Results are visualised in `Average_signal.py` (Step 1 display cell): for each (Patient, H&E, ROI), a figure with TD = 19 ms and TD = 49 ms side by side shows the measured DWI signal and the simulated signal with its 95% bootstrap CI.

@@ -14,6 +14,10 @@
 import numpy as np
 import pandas as pd
 
+# Paper patient number -> real QuPath/DICOM id used in raw filenames on disk
+# (raw data directories/files are not renamed; only the paper-facing label is).
+PATIENT_FILE_ID = {1: 1, 2: 3}
+
 
 def interpolate_signal(f, Dex, rmean, rsd, bval, TD, tri, signals_lookup, params_lut,
                        sequence_lut=None):
@@ -98,7 +102,23 @@ def get_signal_curve_lut(f, Dex, rmean, rsd, TD, tri, signals_lookup, params_lut
 
 
 def extract_patient_curves(data_dict, slice_idx, center, roi_size, roi_type='square'):
-    """Extract DWI curves from a .mat file for a given patient/slice, with noise envelope."""
+    """
+    Extract DWI curves from a .mat file for a given patient/slice, with noise envelope.
+
+    Noise model (confirmed by J. Merchant, e-mail 2026-07-13): noisemap_all is
+    computed via MRTrix MP-PCA (Veraart et al. 2016 x2) on the raw DICOMs, one
+    value per voxel shared across the theoretical noise distribution of all
+    b-values/directions. Since we use the powder-averaged (direction-averaged)
+    signal, sigma must be scaled by 1/sqrt(n_directions), where n_directions
+    is 32 or 64 depending on which acquisition sub-protocol a given b-value
+    belongs to (confirmed against the raw per-protocol files
+    diffavg_qb32/64_D{19,49}.mat in Patient_1/ and Patient_3/: within each TD,
+    the first b-value sub-block, before the next b=0 marker, was acquired
+    with 32 directions; the second sub-block with 64). No division by the
+    number of ROI voxels — the noise map is spatially correlated (coil
+    sensitivity / g-factor pattern), so ROI voxels cannot be treated as
+    independent samples.
+    """
     full_brain   = np.transpose(data_dict["fullbrain_all"], (0, 2, 1, 3))
     signal_slice = full_brain[:, :, slice_idx, :]
 
@@ -117,8 +137,17 @@ def extract_patient_curves(data_dict, slice_idx, center, roi_size, roi_type='squ
         if len(block) > 0:
             blocks.append(block)
 
-    final_bvalues = [b for block in blocks for b in block]
-    ind_mid       = len(blocks[0]) + len(blocks[1])
+    if len(blocks) != 4:
+        raise ValueError(
+            f"Expected 4 b-value sub-blocks (2 TDs x {{32-dir, 64-dir}} sub-protocols), "
+            f"got {len(blocks)}. n_dir_per_block assignment below must be revisited.")
+    n_dir_per_block = [32, 64, 32, 64]  # qb32 then qb64, within each TD
+
+    final_bvalues, n_dir_list = [], []
+    for block, n_dir in zip(blocks, n_dir_per_block):
+        final_bvalues.extend(block.tolist())
+        n_dir_list.extend([n_dir] * len(block))
+    ind_mid = len(blocks[0]) + len(blocks[1])
 
     Y, X = np.ogrid[:H, :W]
     if roi_type == 'square':
@@ -129,12 +158,9 @@ def extract_patient_curves(data_dict, slice_idx, center, roi_size, roi_type='squ
     else:
         mask = np.sqrt((Y - center[0])**2 + (X - center[1])**2) <= roi_size
 
-    n_valid = np.sum(~np.isnan(noise_slice[:, :, 0][mask]))
-    # 1/sqrt(32): averaging over 32 gradient directions
-    # 1/sqrt(n_valid): averaging over ROI voxels
-    noise_factor = 1 / np.sqrt(32 * max(n_valid, 1))
     mean_signals, std_signals, mean_noise = [], [], []
     for i in range(num_b_volumes):
+        noise_factor = 1 / np.sqrt(n_dir_list[i])
         mean_signals.append(np.nanmean(signal_slice[:, :, i][mask]))
         std_signals.append(np.nanstd(signal_slice[:, :, i][mask]))
         mean_noise.append(np.nanmean(noise_slice[:, :, i][mask]) * noise_factor)
@@ -144,6 +170,7 @@ def extract_patient_curves(data_dict, slice_idx, center, roi_size, roi_type='squ
         'signal':  mean_signals,
         'std':     std_signals,
         'noise':   mean_noise,
+        'n_dir':   n_dir_list,
     })
     td_col = ['19ms'] * ind_mid + ['49ms'] * (len(final_bvalues) - ind_mid)
     df['TD'] = td_col

@@ -320,7 +320,13 @@ shift_mat  = np.array([shifts for _, _, shifts in pair_rows])
 row_labels = [label for label, _, _ in pair_rows]
 col_labels = [f"T2 = {t2} ms" for t2 in T2_VALUES]
 
-fig3, ax3 = plt.subplots(figsize=(7, 0.55 * len(pair_rows) + 1))
+_fig3_w_orig = 7
+_fig3_h_orig = 0.55 * len(pair_rows) + 1
+# Match the Word draft: full text width = 16.0 cm (Paper_v5.docx, A4, 2.5 cm margins).
+# No bbox_inches="tight" on savefig below, so this figsize is exactly the
+# exported physical size (tight_layout still avoids clipping).
+_FIG3_WIDTH_IN = 16.0 / 2.54
+fig3, ax3 = plt.subplots(figsize=(_FIG3_WIDTH_IN, _FIG3_WIDTH_IN * _fig3_h_orig / _fig3_w_orig))
 im3 = ax3.imshow(loss_mat, cmap="Oranges", vmin=0, vmax=np.nanmax(loss_mat), aspect="auto")
 
 for i in range(loss_mat.shape[0]):
@@ -339,7 +345,7 @@ ax3.set_yticklabels(row_labels, fontsize=9)
 plt.colorbar(im3, ax=ax3, shrink=0.85, label="CNR loss (%)")
 fig3.tight_layout()
 out3 = os.path.join(OUT_DIR, "fig_fixed_td_loss_table.png")
-fig3.savefig(out3, bbox_inches="tight", dpi=150)
+fig3.savefig(out3, dpi=300)
 plt.close(fig3)
 print(f"Fig 3 saved -> {out3}")
 

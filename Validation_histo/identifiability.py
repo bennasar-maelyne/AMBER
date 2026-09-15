@@ -80,17 +80,17 @@ print(f"LUT loaded: {params_lut.shape[0]} entries | "
 
 # %%
 data_p1 = loadmat("./Patient_1/Combined/CON_0101SP_12072016_tumor_all.mat")
-data_p3 = loadmat("./Patient_3/Combined/CON_03_V01_tumor_all.mat")
+data_p2 = loadmat("./Patient_3/Combined/CON_03_V01_tumor_all.mat")
 
 df_p1 = extract_patient_curves(data_p1, slice_idx=36, center=(49, 49),
                                 roi_size=3, roi_type='square')
-df_p3 = extract_patient_curves(data_p3, slice_idx=31, center=(73, 28),
+df_p2 = extract_patient_curves(data_p2, slice_idx=31, center=(73, 28),
                                 roi_size=3, roi_type='square')
 
-for df in [df_p1, df_p3]:
+for df in [df_p1, df_p2]:
     df["b_value"] = df["b_value"]
 
-dwi_map = {1: df_p1, 3: df_p3}
+dwi_map = {1: df_p1, 2: df_p2}
 
 def _get_dwi_arrays(pat_id, TD, bval_max_um2=7.5):
     """Return (bvals_um2, S_meas, sigma) for a given patient and TD."""
@@ -650,7 +650,7 @@ _p2_hit = _p2_csv_hit and os.path.exists(CACHE_P2["samples"])
 # Per-patient consensus parameters needed for corner plot truths regardless
 # of cache status — precompute them here.
 _consensus = {}
-for _pat_id in [1, 3]:
+for _pat_id in [1, 2]:
     _sub = df_summary[df_summary["Patient"] == _pat_id]
     if _sub.empty:
         continue
@@ -660,6 +660,7 @@ for _pat_id in [1, 3]:
     _consensus[_pat_id] = {
         "f0":    float(np.average(_sub_w["f_eff"],         weights=_w_arr)),
         "D19_0": float(np.average(_sub_w["Dex_19_best"],   weights=_w_arr)),
+        "D49_0": float(np.average(_sub_w["Dex_49_best"],   weights=_w_arr)),
         "r0":    float(np.average(_sub_w["r3D_vivo (µm)"], weights=_w_arr)),
         "rsd0":  float(np.average(_sub_w["r3D_std_vivo"],  weights=_w_arr)
                        if "r3D_std_vivo" in _sub_w.columns else 0.5),
@@ -678,7 +679,7 @@ else:
     mcmc_rows_4 = []
     samples_p2  = {}
 
-    for pat_id in [1, 3]:
+    for pat_id in [1, 2]:
         if pat_id not in _consensus:
             continue
 
@@ -867,3 +868,313 @@ if len(df_fim_4) > 0:
                (_BOUNDS_4[param][1] - _BOUNDS_4[param][0])) * 100
         print(f"  MCMC CI width  {param:6s}: {sub['width_95'].mean():.3f} "
               f"({pct:.1f}% of prior range)")
+
+# %% [markdown]
+# ---
+# # Part 3 — Dimensionality ladder (reviewer control)
+#
+# Reviewer critique (Section 3.2): reducing a fit from 4 free parameters to
+# 2 improves conditioning "by construction" in most models with correlated
+# sensitivities, independent of whether the parameters fixed (f, geometry)
+# are the "right" ones. Part 1 vs Part 2 alone cannot separate "fixing
+# fewer parameters helps" from "fixing geometry specifically helps".
+#
+# This ladder holds the parametrization of f fixed (directly free, no
+# k_det anchoring — unlike Part 1's published result) and the data fixed
+# (both TDs, real DWI noise sigma) across all rungs, varying only how many
+# / which of {rmean, rsd} are held at their histology (consensus) value:
+#
+#   5 dof : f, rmean, rsd, Dex_19, Dex_49   (fully blind)
+#   4 dof : f, rsd, Dex_19, Dex_49          (rmean fixed at histology)
+#   4 dof : f, rmean, Dex_19, Dex_49        (rsd fixed at histology)
+#   3 dof : f, Dex_19, Dex_49               (rmean AND rsd fixed)
+#
+# If kappa drops by a similar amount whether rmean or rsd is fixed alone
+# (and the 3-dof drop is roughly additive), the improvement is a generic
+# dimensionality effect, not specific to geometry. If one of the two
+# parameters drives most of the improvement on its own, that parameter is
+# the near-degenerate direction and fixing it specifically (not "any"
+# parameter) is what matters.
+#
+# Note: Part 1's published 3-dof result (k_det-anchored f) is NOT a rung of
+# this ladder — it uses a different, histology-anchored parametrization of
+# f ("f between ~0 and f_vivo" rather than f free over its full biological
+# range) and is reported separately for context.
+
+# %% [markdown]
+# ## Ladder definitions
+
+# %%
+LADDER_RUNGS = {
+    "5dof (blind)":        ["f", "rmean", "rsd", "Dex_19", "Dex_49"],
+    "4dof (no rmean fix)": ["f", "rsd", "Dex_19", "Dex_49"],
+    "4dof (no rsd fix)":   ["f", "rmean", "Dex_19", "Dex_49"],
+    "3dof (both fixed)":   ["f", "Dex_19", "Dex_49"],
+}
+
+ALL_NAMES_L = ["f", "rmean", "rsd", "Dex_19", "Dex_49"]
+
+_LADDER_BOUNDS = {
+    "f":      _BOUNDS_4["f"],
+    "rmean":  _BOUNDS_4["rmean"],
+    "rsd":    _BOUNDS_4["rsd"],
+    "Dex_19": _BOUNDS["Dex_19"],
+    "Dex_49": _BOUNDS["Dex_49"],
+}
+
+
+def _forward_2TD(theta_dict, bv_19, bv_49):
+    """Predicted S/S0 at both TDs for a full {f, rmean, rsd, Dex_19, Dex_49} dict."""
+    sp19 = predict_signal_4(theta_dict["f"], theta_dict["Dex_19"],
+                             theta_dict["rmean"], theta_dict["rsd"], 19, bv_19)
+    sp49 = predict_signal_4(theta_dict["f"], theta_dict["Dex_49"],
+                             theta_dict["rmean"], theta_dict["rsd"], 49, bv_49)
+    return np.concatenate([sp19, sp49])
+
+
+def compute_fim_ladder(free_names, fixed_values, theta0_full,
+                       bv_19, sigma_19, bv_49, sigma_49, eps_rel=1e-3):
+    """FIM for an arbitrary free subset of {f, rmean, rsd, Dex_19, Dex_49},
+    with the rest held at fixed_values. theta0_full supplies the reference
+    value for every parameter (free or fixed)."""
+    theta_free0 = np.array([theta0_full[n] for n in free_names])
+    eps = np.abs(theta_free0) * eps_rel + 1e-6
+    sigma_all = np.concatenate([sigma_19, sigma_49])
+
+    def S_of(theta_free):
+        vals = dict(fixed_values)
+        vals.update(dict(zip(free_names, theta_free)))
+        return _forward_2TD(vals, bv_19, bv_49)
+
+    S0 = S_of(theta_free0)
+    J  = np.zeros((len(S0), len(free_names)))
+    for i in range(len(free_names)):
+        dth = np.zeros(len(free_names))
+        dth[i] = eps[i]
+        J[:, i] = (S_of(theta_free0 + dth) - S_of(theta_free0 - dth)) / (2 * eps[i])
+
+    w   = 1.0 / sigma_all**2
+    FIM = J.T @ (w[:, None] * J)
+    eigvals = np.linalg.eigvalsh(FIM)
+    cond    = float(eigvals[-1] / max(eigvals[0], 1e-30))
+    return FIM, eigvals, cond
+
+
+def log_prob_ladder(theta_free, free_names, fixed_values,
+                    bv_19, S_19, sigma_19, bv_49, S_49, sigma_49):
+    for name, v in zip(free_names, theta_free):
+        lo, hi = _LADDER_BOUNDS[name]
+        if not (lo <= v <= hi):
+            return -np.inf
+    vals = dict(fixed_values)
+    vals.update(dict(zip(free_names, theta_free)))
+    try:
+        S_pred = _forward_2TD(vals, bv_19, bv_49)
+    except Exception:
+        return -np.inf
+    if not np.isfinite(S_pred).all():
+        return -np.inf
+    S_meas = np.concatenate([S_19, S_49])
+    sigma_all = np.concatenate([sigma_19, sigma_49])
+    return -0.5 * np.sum(((S_meas - S_pred) / sigma_all) ** 2)
+
+# %% [markdown]
+# ## Run FIM + MCMC for all rungs
+#
+# If cache files exist and FORCE_RERUN is False, computation is skipped.
+
+# %%
+CACHE_P3 = {
+    "fim":     "identifiability_fim_part3.csv",
+    "mcmc":    "identifiability_mcmc_part3.csv",
+    "samples": "identifiability_samples_part3.npz",
+}
+
+N_WALKERS_L = 32
+N_STEPS_L   = 3000
+N_BURNIN_L  = 500
+
+_p3_csv_hit = (not FORCE_RERUN and
+               os.path.exists(CACHE_P3["fim"]) and
+               os.path.exists(CACHE_P3["mcmc"]))
+_p3_hit = _p3_csv_hit and os.path.exists(CACHE_P3["samples"])
+
+if _p3_hit:
+    print("Part 3: cache found — loading results from disk.")
+    df_fim_3   = pd.read_csv(CACHE_P3["fim"])
+    df_mcmc_3  = pd.read_csv(CACHE_P3["mcmc"])
+    samples_p3 = _load_samples(CACHE_P3["samples"])
+    print(f"  {len(df_fim_3)} (patient, rung) rows loaded.")
+else:
+    fim_rows_3  = []
+    mcmc_rows_3 = []
+    samples_p3  = {}
+
+    for pat_id in [1, 2]:
+        if pat_id not in _consensus:
+            continue
+        c = _consensus[pat_id]
+        theta0_full = {
+            "f": c["f0"], "rmean": c["r0"], "rsd": c["rsd0"],
+            "Dex_19": c["D19_0"], "Dex_49": c["D49_0"],
+        }
+        bv_19, _S_real_19, sigma_19 = _get_dwi_arrays(pat_id, 19)
+        bv_49, _S_real_49, sigma_49 = _get_dwi_arrays(pat_id, 49)
+
+        S_synth_19 = predict_signal_4(theta0_full["f"], theta0_full["Dex_19"],
+                                      theta0_full["rmean"], theta0_full["rsd"],
+                                      19, bv_19)
+        S_synth_49 = predict_signal_4(theta0_full["f"], theta0_full["Dex_49"],
+                                      theta0_full["rmean"], theta0_full["rsd"],
+                                      49, bv_49)
+
+        for rung_name, free_names in LADDER_RUNGS.items():
+            fixed_values = {n: theta0_full[n] for n in ALL_NAMES_L if n not in free_names}
+            label = f"Patient_{pat_id} | {rung_name}"
+            print(f"\n{'='*60}\n  {label}")
+
+            FIM_L, eigvals_L, cond_L = compute_fim_ladder(
+                free_names, fixed_values, theta0_full,
+                bv_19, sigma_19, bv_49, sigma_49)
+            print(f"  n_free={len(free_names)}  FIM eigenvalues: {np.round(eigvals_L, 3)}")
+            print(f"  Condition number: {cond_L:.1f}")
+            identif_L = ("well-identified" if cond_L < 1e4
+                        else "poorly-identified" if cond_L > 1e6
+                        else "marginal")
+            print(f"  -> {identif_L}")
+
+            fim_rows_3.append({
+                "label":   label,
+                "Patient": pat_id,
+                "rung":    rung_name,
+                "n_free":  len(free_names),
+                "eig_min": float(eigvals_L[0]),
+                "eig_max": float(eigvals_L[-1]),
+                "cond":    float(cond_L),
+                "status":  identif_L,
+            })
+
+            # ── MCMC ─────────────────────────────────────────────────────
+            ndim = len(free_names)
+            theta_free0 = np.array([theta0_full[n] for n in free_names])
+            spread = 0.05 * np.abs(theta_free0) + 1e-3
+            pos    = theta_free0 + spread * np.random.randn(N_WALKERS_L, ndim)
+            for i, name in enumerate(free_names):
+                lo, hi = _LADDER_BOUNDS[name]
+                pos[:, i] = np.clip(pos[:, i], lo + 1e-4, hi - 1e-4)
+
+            sampler_L = emcee.EnsembleSampler(
+                N_WALKERS_L, ndim, log_prob_ladder,
+                args=(free_names, fixed_values,
+                      bv_19, S_synth_19, sigma_19,
+                      bv_49, S_synth_49, sigma_49),
+            )
+            print(f"  Running MCMC ({N_WALKERS_L} walkers x {N_STEPS_L} steps, ndim={ndim}) ...")
+            sampler_L.run_mcmc(pos, N_STEPS_L, progress=True)
+            flat_L = sampler_L.get_chain(discard=N_BURNIN_L, thin=10, flat=True)
+            samples_p3[label] = flat_L
+
+            acc_L = np.mean(sampler_L.acceptance_fraction)
+            print(f"  Acceptance fraction: {acc_L:.3f}")
+
+            for i, name in enumerate(free_names):
+                med = float(np.percentile(flat_L[:, i], 50))
+                lo  = float(np.percentile(flat_L[:, i], 2.5))
+                hi  = float(np.percentile(flat_L[:, i], 97.5))
+                mcmc_rows_3.append({
+                    "label":    label,
+                    "Patient":  pat_id,
+                    "rung":     rung_name,
+                    "param":    name,
+                    "median":   med,
+                    "p2.5":     lo,
+                    "p97.5":    hi,
+                    "width_95": round(hi - lo, 4),
+                    "truth":    round(theta0_full[name], 4),
+                })
+
+    df_fim_3  = pd.DataFrame(fim_rows_3)
+    df_mcmc_3 = pd.DataFrame(mcmc_rows_3)
+    _save_samples(CACHE_P3["samples"], samples_p3)
+    df_fim_3.to_csv(CACHE_P3["fim"], index=False)
+    df_mcmc_3.to_csv(CACHE_P3["mcmc"], index=False)
+    print(f"\nPart 3 results saved to {CACHE_P3['fim']}, "
+          f"{CACHE_P3['mcmc']}, {CACHE_P3['samples']}")
+
+# %% [markdown]
+# ## Ladder summary table
+
+# %%
+_rung_order = list(LADDER_RUNGS.keys())
+
+print("\n" + "="*70)
+print("DIMENSIONALITY LADDER — FIM condition number by rung")
+print("="*70)
+_pivot3 = df_fim_3.pivot_table(index="rung", columns="Patient", values="cond", aggfunc="first")
+_pivot3 = _pivot3.reindex(_rung_order)
+print(_pivot3.to_string())
+
+# %% [markdown]
+# ## Ladder figure — log10(kappa) per rung, grouped by patient
+
+# %%
+with plt.rc_context(_PUB_RC_ID):
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    _x = np.arange(len(_rung_order))
+    _width = 0.35
+    for i, pat_id in enumerate([1, 2]):
+        _vals = []
+        for r in _rung_order:
+            _row = df_fim_3[(df_fim_3["rung"] == r) & (df_fim_3["Patient"] == pat_id)]
+            _vals.append(float(_row["cond"].iloc[0]) if not _row.empty else np.nan)
+        bars = ax.bar(_x + (i - 0.5) * _width, np.log10(_vals), width=_width,
+                     label=f"Patient {pat_id}", alpha=0.85, edgecolor="white")
+        ax.bar_label(bars, fmt="%.1f", fontsize=8.5, padding=3)
+    ax.set_xticks(_x)
+    ax.set_xticklabels(_rung_order, rotation=20, ha="right", fontsize=9)
+    ax.axhline(4, color="#f1a340", ls="--", lw=1.2, label="Marginal threshold ($\\kappa$=10⁴)")
+    ax.axhline(6, color="#d7191c", ls="--", lw=1.2, label="Poor threshold ($\\kappa$=10⁶)")
+    ax.set_ylabel("$\\log_{10}(\\kappa)$ (condition number)")
+    ax.legend(fontsize=8, frameon=False)
+    ax.grid(True, alpha=0.2, lw=0.6, axis="y")
+    for spine in ("top", "right"):
+        ax.spines[spine].set_visible(False)
+    fig.tight_layout()
+    _ladder_path = os.path.join(_FIG_DIR_ID, "fig10_ladder_condition_number.png")
+    fig.savefig(_ladder_path, dpi=300, bbox_inches="tight")
+    print(f"Saved: {_ladder_path}")
+    plt.show()
+
+# %% [markdown]
+# ## Ladder interpretation — marginal contribution of rmean vs rsd
+
+# %%
+print("\n" + "="*70)
+print("LADDER INTERPRETATION")
+print("="*70)
+for pat_id in [1, 2]:
+    sub = df_fim_3[df_fim_3["Patient"] == pat_id].set_index("rung").reindex(_rung_order)
+    if sub["cond"].isna().any():
+        continue
+    k5   = sub.loc["5dof (blind)", "cond"]
+    k4rm = sub.loc["4dof (no rmean fix)", "cond"]
+    k4rs = sub.loc["4dof (no rsd fix)", "cond"]
+    k3   = sub.loc["3dof (both fixed)", "cond"]
+    print(f"\nPatient {pat_id}:")
+    print(f"  kappa(5dof)              = {k5:.2e}")
+    print(f"  kappa(4dof, rmean fixed) = {k4rm:.2e}  "
+          f"(drop of {np.log10(k5/k4rm):.2f} decades from fixing rmean alone)")
+    print(f"  kappa(4dof, rsd fixed)   = {k4rs:.2e}  "
+          f"(drop of {np.log10(k5/k4rs):.2f} decades from fixing rsd alone)")
+    print(f"  kappa(3dof, both fixed)  = {k3:.2e}  "
+          f"(drop of {np.log10(k5/k3):.2f} decades total)")
+    additive_check = np.log10(k5/k4rm) + np.log10(k5/k4rs)
+    total_drop = np.log10(k5/k3)
+    print(f"  Sum of individual drops = {additive_check:.2f} decades vs "
+          f"total drop = {total_drop:.2f} decades "
+          f"({'roughly additive -> generic dimensionality effect' if abs(additive_check-total_drop) < 1.0 else 'non-additive -> one parameter dominates, choice matters'})")
+
+print("\nFor context (different f-parametrization, not a ladder rung):")
+if len(df_fim) > 0:
+    print(f"  Part 1 published (k_det-anchored f, rmean+rsd fixed): "
+          f"kappa = {df_fim['cond'].min():.1f} - {df_fim['cond'].max():.1f}")

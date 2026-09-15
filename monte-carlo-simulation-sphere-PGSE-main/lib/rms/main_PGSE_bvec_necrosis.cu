@@ -738,7 +738,7 @@ __global__ void propagate_two_populations(
                             permeateI2E(xt, vp, stepIN, xCirTmp, rCir[acell_hit-1], stepEX, translateFlag[acell_hit-1],xCollision);
                             
                             // Use xTmp to save the present position
-                            xTmp[0]=xt[0]; xTmp[1]=xt[1]; xt[2]=xt[2];
+                            xTmp[0]=xt[0]; xTmp[1]=xt[1]; xTmp[2]=xt[2];
                             
                             // Case 2.2.1.1 Renew the step for the permeation
                             xt[0]=xCollision[0]; xt[1]=xCollision[1]; xt[2]=xCollision[2];
@@ -1132,7 +1132,7 @@ int main(int argc, char *argv[]) {
     for (i=0;i<timepoints*6;i++){ dx2[i]=0; }
     for (i=0;i<timepoints*15;i++){ dx4[i]=0; }
     for (i=0;i<timepoints*nbin;i++){ NParBin[i]=0; }
-    for (i=0;i<timepoints;i++){ NParICS[i]=0; NParICS_alive[i]=0; NParICS_dead[i]=0;}.  //New
+    for (i=0;i<timepoints;i++){ NParICS[i]=0; NParICS_alive[i]=0; NParICS_dead[i]=0; }  //New
     for (i=0;i<NDelta*Nbtab;i++) { sig[i]=0; }
     
     // Move data from host to device
@@ -1262,7 +1262,7 @@ int main(int argc, char *argv[]) {
     popstatsout<<"Dead cells: "<<n_dead<<" ("<<(n_dead*100.0/NAx)<<"%)"<<endl;
     popstatsout<<"Alive permeability: "<<kappa_alive<<endl;
     popstatsout<<"Dead permeability: "<<kappa_dead<<endl;
-    popstatsout.close()
+    popstatsout.close();
     
     ofstream TDout("diff_time.txt");
     for (i=0; i<timepoints; i++){

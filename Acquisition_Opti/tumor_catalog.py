@@ -8,7 +8,7 @@ rsd ∈ [0, 12] µm.
 
 Parameter column order (matches LUT params array): [f, Dex, rmean, rsd]
 
-BOUNDS TO VALIDATE WITH JOSH — marked with  # ⚠ VALIDATE
+Bounds validated with Josh.
 """
 
 import os
@@ -33,10 +33,10 @@ CATALOG = [
         "label": "Edema",
         "lut":   LUT_OPTIM,
         "bounds": {
-            "f":     (0.05, 0.15),    # ⚠ VALIDATE — low cell density (oedematous tissue)
-            "Dex":   (2.0,  3.0),     # ⚠ VALIDATE — high extracellular diffusivity
-            "rmean": (8.0,  15.0),    # ⚠ VALIDATE — µm
-            "rsd":   (1.0,  5.0),     # ⚠ VALIDATE — µm
+            "f":     (0.05, 0.15),    # low cell density (oedematous tissue)
+            "Dex":   (2.0,  3.0),     # high extracellular diffusivity
+            "rmean": (8.0,  15.0),    # µm
+            "rsd":   (1.0,  5.0),     # µm
         },
         "color": "#4878d0",
         "t2":   400.0,   # ms at 3T — upper estimate for vasogenic edema; peritumoral zone at 3T ~154 ms (Blystad et al. 2017, DOI: 10.1371/journal.pone.0177135)
@@ -49,10 +49,10 @@ CATALOG = [
         "label": "Cyst",
         "lut":   LUT_OPTIM,
         "bounds": {
-            "f":     (0.005, 0.05),   # ⚠ VALIDATE — very low cell density; LUT min = 0.001
-            "Dex":   (2.5,   3.0),   # ⚠ VALIDATE — near free-water diffusivity
-            "rmean": (8.0,  15.0),   # ⚠ VALIDATE — µm
-            "rsd":   (0.0,   2.0),   # ⚠ VALIDATE — relatively uniform
+            "f":     (0.005, 0.05),   # very low cell density; LUT min = 0.001
+            "Dex":   (2.5,   3.0),   # near free-water diffusivity
+            "rmean": (8.0,  15.0),   # µm
+            "rsd":   (0.0,   2.0),   # relatively uniform
         },
         "color": "#6acc65",
         "t2":   1000.0,  # ms at 3T — protein-rich tumor cyst (CSF ~2000ms, reduced by protein)
@@ -64,10 +64,10 @@ CATALOG = [
         "label": "Large cells",
         "lut":   LUT_OPTIM,
         "bounds": {
-            "f":     (0.35, 0.60),   # ⚠ VALIDATE
-            "Dex":   (1.5,  2.5),    # ⚠ VALIDATE — µm²/ms
-            "rmean": (12.0, 20.0),   # ⚠ VALIDATE — µm  (defining feature)
-            "rsd":   (2.0,  6.0),    # ⚠ VALIDATE — µm
+            "f":     (0.35, 0.60),
+            "Dex":   (1.5,  2.5),    # µm²/ms
+            "rmean": (12.0, 20.0),   # µm  (defining feature)
+            "rsd":   (2.0,  6.0),    # µm
         },
         "color": "#d65f5f",
         "t2":   146.0,   # ms at 3T — IDH-mutant glioma / LGG proxy (Gu et al. 2021, DOI: 10.21037/qims-20-916)
@@ -79,10 +79,10 @@ CATALOG = [
         "label": "Small cells",
         "lut":   LUT_OPTIM,
         "bounds": {
-            "f":     (0.50, 0.75),   # ⚠ VALIDATE — high cell packing
-            "Dex":   (0.8,  1.5),    # ⚠ VALIDATE — reduced extracellular space
-            "rmean": (3.0,  7.0),    # ⚠ VALIDATE — µm  (defining feature)
-            "rsd":   (0.5,  2.0),    # ⚠ VALIDATE — µm
+            "f":     (0.50, 0.75),   # high cell packing
+            "Dex":   (0.8,  1.5),    # reduced extracellular space
+            "rmean": (3.0,  7.0),    # µm  (defining feature)
+            "rsd":   (0.5,  2.0),    # µm
         },
         "color": "#ee854a",
         "t2":   124.0,   # ms at 3T — IDH-wildtype glioma / HGG proxy (Gu et al. 2021, DOI: 10.21037/qims-20-916)
@@ -94,10 +94,10 @@ CATALOG = [
         "label": "Fibrosis",
         "lut":   LUT_OPTIM,
         "bounds": {
-            "f":     (0.40, 0.65),   # ⚠ VALIDATE
-            "Dex":   (0.5,  1.0),    # ⚠ VALIDATE — restricted extracellular diffusivity (defining feature)
-            "rmean": (5.0,  9.0),    # ⚠ VALIDATE — µm
-            "rsd":   (1.0,  3.0),    # ⚠ VALIDATE — µm
+            "f":     (0.40, 0.65),
+            "Dex":   (0.5,  1.0),    # restricted extracellular diffusivity (defining feature)
+            "rmean": (5.0,  9.0),    # µm
+            "rsd":   (1.0,  3.0),    # µm
         },
         "color": "#956cb4",
         "t2":    80.0,   # ms at 3T — lower bound for fibrous meningioma; mean all subtypes 95.6 ± 36.5 ms (Ludovichetti et al. 2022, DOI: 10.1002/brb3.2769)

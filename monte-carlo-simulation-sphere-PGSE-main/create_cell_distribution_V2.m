@@ -1,4 +1,4 @@
-function [rinit, kappa_init, cellType, outputparams] = create_cell_distribution_V2(cells, Nspheres, f_alive, kappa_alive, kappa_dead)
+function [rinit, kappa_init, cellType, outputparams] = create_cell_distribution_V2(cells, Nspheres, f_alive, kappa_alive, kappa_dead, swelling_factor)
 
     rng(4); 
     
@@ -44,8 +44,7 @@ function [rinit, kappa_init, cellType, outputparams] = create_cell_distribution_
     dead_idx = randperm(Nspheres, n_dead);
     cellType(dead_idx) = 1;
 
-    % Swelling for dead cells
-    swelling_factor = 1.2;
+    % Swelling for dead cells (swelling_factor passed in by caller)
     rinit(cellType==1) = rinit(cellType==1) * swelling_factor;
 
     % Permeability per cell

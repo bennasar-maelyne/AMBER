@@ -1,6 +1,6 @@
 """
 Standalone runner — publication figure for joint chi² inference
-Generates fig for Patient 1/H&E2/ROI1/exp=3 and Patient 3/H&E1/ROI1/exp=3
+Generates fig for Patient 1/H&E2/ROI1/exp=3 and Patient 2/H&E1/ROI1/exp=3
 Saves to ../Paper/Figures/
 """
 import os
@@ -17,7 +17,7 @@ from scipy.stats import chi2 as chi2_dist
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ".")
-from lut_utils import get_signal_curve_lut, extract_patient_curves
+from lut_utils import get_signal_curve_lut, extract_patient_curves, PATIENT_FILE_ID
 
 SAVE_DIR = os.path.join("..", "Paper", "Figures")
 os.makedirs(SAVE_DIR, exist_ok=True)
@@ -41,20 +41,20 @@ bval_lut_min = _bval.min()
 
 # ── DWI data ──────────────────────────────────────────────────────────────────
 data_p1 = loadmat("./Patient_1/combined/CON_0101SP_12072016_tumor_all.mat")
-data_p3 = loadmat("./Patient_3/combined/CON_03_V01_tumor_all.mat")
+data_p2 = loadmat("./Patient_3/combined/CON_03_V01_tumor_all.mat")
 
 df_p1 = extract_patient_curves(data_p1, slice_idx=36, center=(49, 49),
                                 roi_size=3, roi_type="square")
-df_p3 = extract_patient_curves(data_p3, slice_idx=31, center=(73, 28),
+df_p2 = extract_patient_curves(data_p2, slice_idx=31, center=(73, 28),
                                 roi_size=3, roi_type="square")
-dwi_map = {1: df_p1, 3: df_p3}
+dwi_map = {1: df_p1, 2: df_p2}
 
 # ── Histology ─────────────────────────────────────────────────────────────────
 DATA_DIR = os.path.join("Qupath_project", "text_data")
 
 CASES = [
     {"pat_id": 1, "he": 2, "roi": "ROI1", "exp": 3},
-    {"pat_id": 3, "he": 1, "roi": "ROI1", "exp": 3},
+    {"pat_id": 2, "he": 1, "roi": "ROI1", "exp": 3},
 ]
 
 # ── Inference helpers ─────────────────────────────────────────────────────────
@@ -107,8 +107,8 @@ def _dwi_arrays(pat_id, TD):
 
 
 def run_inference(pat_id, he, roi_name, exp):
-    cell_file  = os.path.join(DATA_DIR, f"Patient_{pat_id}_H&E_{he}_exp_{exp}.txt")
-    annot_file = os.path.join(DATA_DIR, f"Patient_{pat_id}_H&E_{he}_annot.txt")
+    cell_file  = os.path.join(DATA_DIR, f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_exp_{exp}.txt")
+    annot_file = os.path.join(DATA_DIR, f"Patient_{PATIENT_FILE_ID[pat_id]}_H&E_{he}_annot.txt")
     df_cells = pd.read_csv(cell_file, sep="\t", engine="python")
     df_annot = pd.read_csv(annot_file, sep="\t", engine="python")
 
@@ -162,8 +162,15 @@ def run_inference(pat_id, he, roi_name, exp):
 
     delta = chi2_dist.ppf(0.95, df=3)
     k_ci   = _ci_bounds_interp(k_det_grid, total, chi2_tot, delta)
-    d19_ci = _ci_bounds_interp(Dex_grid, chi2_map_19[i_best], chi219_min, delta)
-    d49_ci = _ci_bounds_interp(Dex_grid, chi2_map_49[i_best], chi249_min, delta)
+
+    # Profile likelihood, not a slice at k_best: re-minimise over k_det for
+    # each candidate Dex_19 / Dex_49 (letting k_det compensate along its
+    # correlation with Dex), rather than freezing k_det at its unconditional
+    # best fit. See Average_signal.py's infer_joint_kdet for the same fix.
+    profile_19 = np.nanmin(chi2_map_19 + loss_49[:, None], axis=0)
+    profile_49 = np.nanmin(chi2_map_49 + loss_19[:, None], axis=0)
+    d19_ci = _ci_bounds_interp(Dex_grid, profile_19, chi2_tot, delta)
+    d49_ci = _ci_bounds_interp(Dex_grid, profile_49, chi2_tot, delta)
 
     return {
         "k_best": k_best, "D19": D19, "D49": D49,
@@ -171,65 +178,90 @@ def run_inference(pat_id, he, roi_name, exp):
         "chi2_tot": chi2_tot, "chi219_min": chi219_min, "chi249_min": chi249_min,
         "delta": delta, "f_eff": float(f_vivo * k_best),
         "total_per_k": total, "chi2_map_19": chi2_map_19, "chi2_map_49": chi2_map_49,
+        "profile_19": profile_19, "profile_49": profile_49,
         "i_best": i_best,
     }
 
 
 def plot_inference(res, label, pat_id, save_path):
-    _pub_rc = {"font.family": "serif", "font.size": 11, "axes.linewidth": 0.8}
+    _pub_rc = {"font.family": "serif", "font.size": 9, "axes.linewidth": 0.8}
+    # Match the Word draft: full text width = 16.0 cm (Paper_v5.docx, A4, 2.5 cm margins).
+    _fig_w = 16.0 / 2.54
     with plt.rc_context(_pub_rc):
-        fig, axes = plt.subplots(1, 3, figsize=(13, 4.2))
+        fig, axes = plt.subplots(1, 3, figsize=(_fig_w, _fig_w * 0.48))
         _ci_kw   = dict(color="#d62728", ls="--", lw=1.2, alpha=0.8)
         _best_kw = dict(color="#d62728", ls=":", lw=1.5)
 
         ax = axes[0]
         ax.plot(k_det_grid, res["total_per_k"] - res["chi2_tot"],
                 color="#2166ac", lw=1.8)
-        ax.axhline(res["delta"], label=f"95% CI ({res['delta']:.2f})", **_ci_kw)
-        ax.axvline(res["k_best"], **_best_kw,
-                   label=f"$k_{{det}}$ = {res['k_best']:.3f}")
+        ax.axhline(res["delta"], **_ci_kw)
+        ax.axvline(res["k_best"], **_best_kw)
         ax.set_xlabel("$k_{det}$")
         ax.set_ylabel("$\\Delta\\chi^2_{total}$")
-        ax.legend(fontsize=8.5, frameon=False)
+        ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 0), useMathText=True)
+        ax.yaxis.get_offset_text().set_fontsize(8)
         ax.grid(True, alpha=0.2, lw=0.6)
         for sp in ("top", "right"): ax.spines[sp].set_visible(False)
-        ax.text(0.03, 0.97, "(A)", transform=ax.transAxes,
-                va="top", ha="left", fontsize=11, fontweight="bold")
+        ax.annotate(f"$k_{{det}}$ = {res['k_best']:.3f}",
+                    xy=(res["k_best"], 0.95), xycoords=ax.get_xaxis_transform(),
+                    xytext=(5, 0), textcoords="offset points",
+                    va="top", ha="left", fontsize=8, color="#d62728")
 
         ax = axes[1]
-        ax.plot(Dex_grid, res["chi2_map_19"][res["i_best"]] - res["chi219_min"],
+        ax.plot(Dex_grid, res["profile_19"] - res["chi2_tot"],
                 color="#4393c3", lw=1.8)
         ax.axhline(res["delta"], **_ci_kw)
-        ax.axvline(res["D19"], **_best_kw,
-                   label=f"$D_{{ex,19}}$ = {res['D19']:.3f} µm²/ms")
+        ax.axvline(res["D19"], **_best_kw)
         ax.set_xlabel("$D_{ex}$ (µm²/ms)")
         ax.set_ylabel("$\\Delta\\chi^2$  (TD = 19 ms)")
         ax.set_xlim(1.0, 3.0)
-        ax.legend(fontsize=8.5, frameon=False)
+        ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 0), useMathText=True)
+        ax.yaxis.get_offset_text().set_fontsize(8)
         ax.grid(True, alpha=0.2, lw=0.6)
         for sp in ("top", "right"): ax.spines[sp].set_visible(False)
-        ax.text(0.03, 0.97, "(B)", transform=ax.transAxes,
-                va="top", ha="left", fontsize=11, fontweight="bold")
+        ax.yaxis.get_offset_text().set_horizontalalignment("right")
+        ax.yaxis.get_offset_text().set_x(-0.02)
+        ax.annotate(f"$D_{{ex}}$ = {res['D19']:.3f} µm²/ms",
+                    xy=(res["D19"], 1.0), xycoords=ax.get_xaxis_transform(),
+                    xytext=(0, 3), textcoords="offset points",
+                    va="bottom", ha="center", fontsize=8, color="#d62728")
 
         ax = axes[2]
-        ax.plot(Dex_grid, res["chi2_map_49"][res["i_best"]] - res["chi249_min"],
+        ax.plot(Dex_grid, res["profile_49"] - res["chi2_tot"],
                 color="#d6604d", lw=1.8)
         ax.axhline(res["delta"], **_ci_kw)
-        ax.axvline(res["D49"], **_best_kw,
-                   label=f"$D_{{ex,49}}$ = {res['D49']:.3f} µm²/ms")
+        ax.axvline(res["D49"], **_best_kw)
         ax.set_xlabel("$D_{ex}$ (µm²/ms)")
         ax.set_ylabel("$\\Delta\\chi^2$  (TD = 49 ms)")
         ax.set_xlim(1.0, 3.0)
-        ax.legend(fontsize=8.5, frameon=False)
+        ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 0), useMathText=True)
+        ax.yaxis.get_offset_text().set_fontsize(8)
         ax.grid(True, alpha=0.2, lw=0.6)
         for sp in ("top", "right"): ax.spines[sp].set_visible(False)
-        ax.text(0.03, 0.97, "(C)", transform=ax.transAxes,
-                va="top", ha="left", fontsize=11, fontweight="bold")
+        ax.yaxis.get_offset_text().set_horizontalalignment("right")
+        ax.yaxis.get_offset_text().set_x(-0.02)
+        ax.annotate(f"$D_{{ex}}$ = {res['D49']:.3f} µm²/ms",
+                    xy=(res["D49"], 1.0), xycoords=ax.get_xaxis_transform(),
+                    xytext=(0, 3), textcoords="offset points",
+                    va="bottom", ha="center", fontsize=8, color="#d62728")
 
-        fig.text(0.5, 1.01, label, ha="center", va="bottom",
-                 fontsize=11, transform=fig.transFigure)
-        fig.tight_layout(w_pad=2.0)
-        fig.savefig(save_path, dpi=300, bbox_inches="tight")
+        # rect reserves vertical headroom only (top=0.90) so the (A)/(B)/(C)
+        # letter row and the offset-text/D_ex-value row below it don't
+        # collide; right stays at 1 so panel width isn't reduced.
+        fig.tight_layout(pad=0.4, w_pad=0.6, rect=(0, 0, 1, 0.90))
+
+        # Panel letters as fig-level text (not ax.set_title): combining a
+        # manually repositioned y-offset text with ax.annotate() makes
+        # matplotlib silently drop axes B/C's title pad (verified in
+        # isolation), so (A)/(B)/(C) would end up at different heights.
+        # A shared figure-fraction y guarantees identical height instead.
+        fig.canvas.draw()
+        for ax, lab in zip(axes, ("(A)", "(B)", "(C)")):
+            fig.text(ax.get_position().x0, 0.97, lab,
+                      fontsize=12, fontweight="bold", ha="left", va="top")
+
+        fig.savefig(save_path, dpi=300)
         print(f"Saved: {save_path}")
         plt.close(fig)
 

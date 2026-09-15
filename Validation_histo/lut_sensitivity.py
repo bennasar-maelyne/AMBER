@@ -318,7 +318,7 @@ print('Fig 6 saved  (correlation vs b-value)')
 
 # =============================================================================
 # Supplementary — k_det sensitivity
-# All parameters from ONE ROI: Patient 3, H&E 1, ROI 3 (median k_det in df_summary)
+# All parameters from ONE ROI: Patient 2, H&E 1, ROI 3 (median k_det in df_summary)
 #   f_vivo  = 0.509  (QuPath)
 #   Dex_19  = 1.715 µm²/ms,  Dex_49 = 1.753 µm²/ms  (chi² inference)
 #   rmean   = 6.66 µm,  rsd = 0.797 µm  (QuPath, Abercrombie-corrected)

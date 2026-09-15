@@ -36,10 +36,10 @@ Histologie (QuPath)          LUT Monte Carlo (RMS)
 
 ## Données
 
-- **Patients** : 2 patients avec tumeur cérébrale (Patient 1, Patient 3)
+- **Patients** : 2 patients avec tumeur cérébrale (Patient 1, Patient 2)
 - **IRM DWI** : volumes 4D multi-shell (.mat), masques tumeur/cerveau, cartes de bruit
   - `CON_0101SP_12072016_tumor_all.mat` (Patient 1)
-  - `CON_03_V01_tumor_all.mat` (Patient 3)
+  - `CON_03_V01_tumor_all.mat` (Patient 2 — dossier disque `Patient_3/` conservé tel quel, nom de fichier réel non renommé)
 - **Histologie** : segmentation cellulaire QuPath (aire, calibres) pour 2 lames H&E par patient, coefficients d'expansion (3, 3.5, 4)
 - **LUT** : `lookup_table_val.mat` (MATLAB v7.3 HDF5, NPar-normalisé, pas de b=0)
   - Espace paramétrique : `f`, `Dex` [1–3 µm²/ms], `rmean` [1–20 µm], `rsd`

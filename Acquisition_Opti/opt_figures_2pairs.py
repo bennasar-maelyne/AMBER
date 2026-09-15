@@ -20,7 +20,12 @@ NPZ_PATH = os.path.join(THIS_DIR, "results", "opt_results.npz")
 OUT_DIR  = os.path.join(THIS_DIR, "Figures", "opt_results")
 os.makedirs(OUT_DIR, exist_ok=True)
 
-plt.rcParams.update({"font.size": 11, "axes.titlesize": 11})
+plt.rcParams.update({"font.size": 9, "axes.titlesize": 9})
+
+# Match the Word draft: full text width = 16.0 cm (Paper_v5.docx, A4, 2.5 cm margins).
+# No bbox_inches="tight" on savefig below, so this figsize is exactly the
+# exported physical size (tight_layout still avoids clipping).
+FIG_WIDTH_IN = 16.0 / 2.54
 
 # Pairs to keep, as (phenotype_A, phenotype_B) matching CATALOG "name" keys
 PAIRS_TO_SHOW = [
@@ -50,7 +55,12 @@ def draw_heatmap(ax, CNR, bval_arr, TD_arr, vmax, cmap="hot"):
     im = ax.pcolormesh(b_edges, td_edges, CNR, cmap=cmap, vmin=0, vmax=vmax)
 
     ax.set_xticks(bval_arr)
-    ax.set_xticklabels([f"{b:.2f}" for b in bval_arr], rotation=45, ha="right")
+    # Vertical labels, and skip every other label in the low-b region (0.1-1.0
+    # ms/um2 packed into a small x-range): even at 90deg, adjacent labels
+    # there are closer together than one character's width at this panel size.
+    _skip = {0.25, 0.75}
+    ax.set_xticklabels([("" if b in _skip else f"{b:.2f}") for b in bval_arr],
+                        rotation=90, ha="center")
     ax.set_yticks(TD_arr)
     ax.set_yticklabels([f"{t:.0f}" for t in TD_arr])
     return im
@@ -66,7 +76,8 @@ def load_cnr(pA, pB):
 
 vmax_cnr = max(np.nanmax(load_cnr(pA, pB)) for pA, pB in PAIRS_TO_SHOW)
 
-fig, axes = plt.subplots(1, len(PAIRS_TO_SHOW), figsize=(6 * len(PAIRS_TO_SHOW) + 1, 5))
+_orig_w = 6 * len(PAIRS_TO_SHOW) + 1
+fig, axes = plt.subplots(1, len(PAIRS_TO_SHOW), figsize=(FIG_WIDTH_IN, FIG_WIDTH_IN * 5 / _orig_w))
 if len(PAIRS_TO_SHOW) == 1:
     axes = [axes]
 
@@ -75,14 +86,14 @@ for ax, (pA, pB) in zip(axes, PAIRS_TO_SHOW):
     im = draw_heatmap(ax, CNR, bval_use, TD, vmax_cnr)
 
     best_ti, best_bi = np.unravel_index(np.nanargmax(CNR), CNR.shape)
-    ax.plot(bval_use[best_bi], TD[best_ti], marker="*", color="cyan", ms=14, zorder=5)
+    ax.plot(bval_use[best_bi], TD[best_ti], marker="*", color="cyan", ms=8, zorder=5)
 
-    ax.set_title(f"{label_map[pA]} vs {label_map[pB]}", fontsize=11)
+    ax.set_title(f"{label_map[pA]} vs {label_map[pB]}", fontsize=9)
     ax.set_xlabel("b (ms/µm²)")
     ax.set_ylabel("TD (ms)")
     plt.colorbar(im, ax=ax, shrink=0.85, label="CNR")
 
 fig.tight_layout()
-fig.savefig(os.path.join(OUT_DIR, "fig2_cnr_heatmaps_2pairs.png"), bbox_inches="tight", dpi=150)
+fig.savefig(os.path.join(OUT_DIR, "fig2_cnr_heatmaps_2pairs.png"), dpi=300)
 plt.close(fig)
 print(f"Saved -> {os.path.join(OUT_DIR, 'fig2_cnr_heatmaps_2pairs.png')}")

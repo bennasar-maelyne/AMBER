@@ -48,11 +48,11 @@ os.makedirs(RESULTS_DIR, exist_ok=True)
 #   real T2 penalty.  If a STEAM sequence is used (TE << TD), Level 1 applies.
 #
 # SNR0 calibration (measured from validation SNR maps, tumour mask)
-#   Computed over both patients (P1, P3), both protocols (qb32, qb64) and both
+#   Computed over both patients (P1, P2), both protocols (qb32, qb64) and both
 #   TDs (D19, D49), weighted by number of directions (32 or 64):
 #     P1 qb32 D19=47.7 | P1 qb32 D49=47.8 | P1 qb64 D19=54.4 | P1 qb64 D49=59.7
-#     P3 qb32 D19=36.9 | P3 qb32 D49=36.0 | P3 qb64 D19=41.1 | P3 qb64 D49=46.6
-#   Weighted mean (by N_dir): P1=53.9 | P3=41.4 | global=47.7
+#     P2 qb32 D19=36.9 | P2 qb32 D49=36.0 | P2 qb64 D19=41.1 | P2 qb64 D49=46.6
+#   Weighted mean (by N_dir): P1=53.9 | P2=41.4 | global=47.7
 #   Range: 36–60  |  Weighted mean: 47.7  |  Conservative (25th pct): ~39
 ENABLE_T2_SNR = True
 T2_MS         = 100.0   # ms — literature value, glioma at 3T (VERIFY: Gu 2021 HGG=127ms, LGG=164ms)

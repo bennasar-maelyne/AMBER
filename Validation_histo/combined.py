@@ -28,13 +28,13 @@ from lut_utils import extract_patient_curves
 
 # %%
 data   = loadmat("./Patient_1/Combined/CON_0101SP_12072016_tumor_all.mat")
-data_3 = loadmat("./Patient_3/Combined/CON_03_V01_tumor_all.mat")
+data_p2 = loadmat("./Patient_3/Combined/CON_03_V01_tumor_all.mat")
 
 # %% [markdown]
 # # Find the DWI slice used in the article
 #
 # Interactive widget to browse slices and identify the one matching the article figure.
-# Patient 1 → slice 36 | Patient 3 → slice 31
+# Patient 1 → slice 36 | Patient 2 → slice 31
 
 # %%
 def browse_slices(data_dict, patient_label):
@@ -51,13 +51,13 @@ def browse_slices(data_dict, patient_label):
     interact(_show, slice_idx=IntSlider(min=0, max=n_slices - 1, step=1, value=31))
 
 browse_slices(data,   "Patient 1")
-browse_slices(data_3, "Patient 3")
+browse_slices(data_p2, "Patient 2")
 
 # %% [markdown]
 # # Find ROI coordinates on DWI
 #
 # Overlay the article DWI figure on the MRI slice to identify the ROI center.
-# Results: Patient 1 → center=(49,49), roi_size=3 | Patient 3 → center=(73,28), roi_size=3
+# Results: Patient 1 → center=(49,49), roi_size=3 | Patient 2 → center=(73,28), roi_size=3
 
 # %%
 def find_roi_coordinates(data_dict, patient_label, slice_idx, img_path):
@@ -113,7 +113,7 @@ def find_roi_coordinates(data_dict, patient_label, slice_idx, img_path):
 
 find_roi_coordinates(data,   "Patient 1", slice_idx=36,
                      img_path="./Patient_1/Patient_1_DWI.png")
-find_roi_coordinates(data_3, "Patient 3", slice_idx=31,
+find_roi_coordinates(data_p2, "Patient 2", slice_idx=31,
                      img_path="./Patient_3/Patient_3_DWI.png")
 
 # %% [markdown]
@@ -122,11 +122,11 @@ find_roi_coordinates(data_3, "Patient 3", slice_idx=31,
 # %%
 df_p1 = extract_patient_curves(data,   slice_idx=36, center=(49, 49),
                                 roi_size=3, roi_type='square')
-df_p3 = extract_patient_curves(data_3, slice_idx=31, center=(73, 28),
+df_p2 = extract_patient_curves(data_p2, slice_idx=31, center=(73, 28),
                                 roi_size=3, roi_type='square')
 
 print("df_p1:", df_p1.shape, "| TDs:", df_p1['TD'].unique())
-print("df_p3:", df_p3.shape, "| TDs:", df_p3['TD'].unique())
+print("df_p2:", df_p2.shape, "| TDs:", df_p2['TD'].unique())
 
 # %% [markdown]
 # # Signal decay — both patients, both TDs (log scale)
@@ -164,9 +164,9 @@ def plot_signal_decay(df_list, titles, max_b=7500):
 
 
 plot_signal_decay(
-    [df_p1, df_p3],
+    [df_p1, df_p2],
     ["Patient 1 — signal decay (TD=19ms & 49ms)",
-     "Patient 3 — signal decay (TD=19ms & 49ms)"],
+     "Patient 2 — signal decay (TD=19ms & 49ms)"],
 )
 
 # %% [markdown]
@@ -177,7 +177,12 @@ plot_signal_decay(
 # %%
 _FIGURES_DIR = Path("../Paper/Figures")
 
-_PUB_RC = {"font.family": "serif", "font.size": 11}
+_PUB_RC = {"font.family": "serif", "font.size": 9}
+
+# Match the Word draft: full text width = 16.0 cm (Paper_v5.docx, A4, 2.5 cm margins).
+# No bbox_inches="tight" on the combined-panel savefig below, so this figsize
+# is exactly the exported physical size (tight_layout still avoids clipping).
+_FIG_WIDTH_IN = 16.0 / 2.54
 
 
 def _extract_slice_data(data_dict, slice_idx, center, roi_size, b_vol_idx=0):
@@ -245,7 +250,7 @@ def make_combined_dwi_panel(cases, save_dir=_FIGURES_DIR, fname="fig1_DWI_contex
     """
     n = len(cases)
     with plt.rc_context(_PUB_RC):
-        fig, axes = plt.subplots(1, n, figsize=(4 * n, 4.2))
+        fig, axes = plt.subplots(1, n, figsize=(_FIG_WIDTH_IN, _FIG_WIDTH_IN * 4.2 / (4 * n)))
         if n == 1:
             axes = [axes]
         for ax, (dd, plabel, sidx, ctr, rsz, pan) in zip(axes, cases):
@@ -257,7 +262,7 @@ def make_combined_dwi_panel(cases, save_dir=_FIGURES_DIR, fname="fig1_DWI_contex
         if save_dir is not None:
             out_dir = Path(save_dir)
             out_dir.mkdir(parents=True, exist_ok=True)
-            fig.savefig(out_dir / fname, dpi=300, bbox_inches="tight")
+            fig.savefig(out_dir / fname, dpi=300)
             print(f"Saved: {out_dir / fname}")
         plt.show()
 
@@ -265,13 +270,13 @@ def make_combined_dwi_panel(cases, save_dir=_FIGURES_DIR, fname="fig1_DWI_contex
 # Individual figures (also kept for flexibility)
 plot_dwi_slice_with_roi(data,   "Patient 1", slice_idx=36, center=(49, 49),
                         roi_size=3, panel_label="A")
-plot_dwi_slice_with_roi(data_3, "Patient 3", slice_idx=31, center=(73, 28),
+plot_dwi_slice_with_roi(data_p2, "Patient 2", slice_idx=31, center=(73, 28),
                         roi_size=3, panel_label="B")
 
 # Combined A/B panel figure for the article
 make_combined_dwi_panel([
     (data,   "Patient 1", 36, (49, 49), 3, "A"),
-    (data_3, "Patient 3", 31, (73, 28), 3, "B"),
+    (data_p2, "Patient 2", 31, (73, 28), 3, "B"),
 ])
 
 # %%
