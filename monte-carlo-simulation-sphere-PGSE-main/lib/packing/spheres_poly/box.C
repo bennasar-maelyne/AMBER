@@ -20,6 +20,22 @@
 #include <stdlib.h>
 #include <time.h>
 #include <iomanip>
+#include <cstdlib>
+#include <random>
+
+// --- RNG portable et reproductible -------------------------------------------
+// Remplace srandom()/random(), qui sont POSIX et absents de la CRT Windows : le
+// packer ne compilait donc pas sous MinGW, et le binaire macOS livre a sa place
+// ne s'executait pas. Supprime aussi l'amorcage sur l'horloge, qui rendait
+// chaque empilement irreproductible. Graine fixe => une LUT peut etre
+// regeneree a l'identique.
+namespace {
+  std::mt19937& packing_rng()            { static std::mt19937 gen(1u); return gen; }
+  inline void   packing_seed(unsigned s) { packing_rng().seed(s); }
+  inline double packing_uniform()        { // uniforme sur [0,1)
+    return std::generate_canonical<double, 53>(packing_rng());
+  }
+}
 
 //==============================================================
 //==============================================================
@@ -66,7 +82,7 @@ box::box(int N_i, double r_i, double growthrate_i, double maxpf_i,
 
   cells.set_size(ngrids);
   cells.initialize(-1);      // initialize cells to -1
-  srandom(::time(0));        // initialize the random number generator
+  packing_seed(1u);          // graine fixe : empilement reproductible
   for (int i=0; i<N; i++)    // initialize binlist to -1
     binlist[i] = -1;
   
@@ -177,7 +193,7 @@ void box::CreateSphere(int Ncurrent)
       keeper = 1;
       
       for(int k=0; k<DIM; k++) 
-	xrand[k] = ((double)random()/(double)RAND_MAX)*SIZE;
+	xrand[k] = packing_uniform()*SIZE;
       
       for (int i=0; i<Ncurrent; i++)  // check if overlapping other spheres
 	{
@@ -325,7 +341,7 @@ double box::Velocity(double T)
   double dv=sigma/stepsize;
   double p=0.0;
   
-  rand = (double)random() / (double)RAND_MAX - 0.5;
+  rand = packing_uniform() - 0.5;
   if(rand < 0) 
     {
       rand = -rand;
@@ -602,14 +618,14 @@ double box::CalculateCollision(int i, int j, vector<DIM> pboffset)
       if (C < -1E-12*(r_now_i+r_now_j))
 	{
 	  std::cout << "error, " << i << " and " << j << 
-	    " are overlapping at time "<< gtime << std::cout;
+	    " are overlapping at time "<< gtime << std::endl;
 	  std::cout << "A, B, C = "  << A << " " << " " << B << 
 	    " " << " " << C <<  std::endl;
 	  if (CheckSphereDiameters()>0)
 	    std::cout << "a sphere has grown greater than unit cell" << 
 	      std::endl;
 	  else
-	    std::cout << "unknown error" << std::cout;
+	    std::cout << "unknown error" << std::endl;
 	  exit(-1);
 	}
       

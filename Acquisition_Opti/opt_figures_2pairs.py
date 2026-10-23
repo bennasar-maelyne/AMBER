@@ -1,11 +1,14 @@
 """
 Reduced CNR heatmap figure for the manuscript (2 representative pairs
-instead of all 10), to replace the full fig2_cnr_heatmaps grid in the
+instead of all 15), to replace the full fig2_cnr_heatmaps grid in the
 main text. Full grid stays available as Supplementary (fig2_cnr_heatmaps.png).
 
-Pairs chosen from summary_table.csv ranking:
-  - Cyst / Fibrosis        -> highest CNR  (most discriminable pair)
-  - Small cells / Fibrosis -> lowest CNR   (least discriminable pair)
+Pairs chosen from summary_table.csv ranking, RE-CHECKED after adding the
+necrosis phenotype (previous 5-phenotype extremes were Cyst/Fibrosis and
+Small cells/Fibrosis -- necrosis changes the low end):
+  - Cyst / Fibrosis   -> highest CNR overall (most discriminable pair), 12.46 -- unchanged
+  - Edema / Necrosis  -> lowest CNR overall (least discriminable pair), 0.65 -- NEW low
+    extreme (previously Small cells/Fibrosis at 1.36, now 2nd-lowest)
 
 Run after opt_engine.py / opt_figures.py (reads results/opt_results.npz).
 """
@@ -29,8 +32,9 @@ FIG_WIDTH_IN = 16.0 / 2.54
 
 # Pairs to keep, as (phenotype_A, phenotype_B) matching CATALOG "name" keys
 PAIRS_TO_SHOW = [
-    ("cyst", "fibrosis"),         # most discriminable
-    ("small_cells", "fibrosis"),  # least discriminable
+    ("cyst", "fibrosis"),   # most discriminable overall
+    ("edema", "necrosis"),  # least discriminable overall (was small_cells/fibrosis
+                             # pre-necrosis; necrosis becomes the new low extreme)
 ]
 
 data     = np.load(NPZ_PATH, allow_pickle=True)

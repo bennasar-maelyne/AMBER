@@ -58,6 +58,12 @@ else
     % Outputs arrays
     params = zeros(Ncombos, 5);     % f, Dex, rmean, rsd, kappa
     signals_4D = zeros(Ncombos, n_del, n_bval, n_bvec);  % [i × d × b × v]
+    % Masque de validite. Sans lui, une simulation ignoree (fichier manquant,
+    % longueur de signal inattendue, geometrie degeneree) laisse une ligne de
+    % zeros dans params/signals_4D : un point fantome a (f=0, Dex=0, rmean=0,
+    % rsd=0) avec un signal nul, qui entrerait dans la triangulation de
+    % Delaunay. Meme mecanisme que le `valid` de lut_extraction_necrosis.m.
+    valid = false(Ncombos, 1);
     
     % Loop over simulations
     for i = 1:Ncombos
@@ -85,6 +91,29 @@ else
         rsd = pop_para(2);
         pop_perc = pop_para(3);
         f = pop_para(4);
+
+        % Valeurs DEMANDEES ci-dessus. Jusqu'en 09/2026 c'est ce qui partait dans
+        % la LUT, ce qui a masque le fait que l'empaquetage ne tournait pas (f
+        % ecrete a 0.2697, rsd jamais echantillonne). On lit donc la geometrie
+        % reellement produite : rayons finaux en unites boite dans
+        % phantom_rCir.txt, echelle dans phantom_res.txt.
+        rcir_file = fullfile(simdir, 'phantom_rCir.txt');
+        res_file  = fullfile(simdir, 'phantom_res.txt');
+        if exist(rcir_file, 'file') && exist(res_file, 'file')
+            rc_box = readmatrix(rcir_file);
+            res_um = readmatrix(res_file);
+            if isfinite(res_um) && ~isempty(rc_box) && mean(rc_box) > 0
+                f     = sum(4/3*pi*rc_box.^3);
+                rmean = mean(rc_box) * res_um;
+                rsd   = std(rc_box)  * res_um;
+            else
+                warning('%s : geometrie degeneree -- sphere ignoree.', simdir);
+                continue;
+            end
+        else
+            warning(['%s : geometrie absente, repli sur les valeurs NOMINALES ' ...
+                     '-- ces coordonnees ne sont pas verifiees.'], simdir);
+        end
         
         % --- Store parameters ---
         params(i,:) = [f, Dex, rmean, rsd, kappa];
@@ -107,7 +136,17 @@ else
     
         % store in 4D array
         signals_4D(i,:,:,:) = sig3D; 
+        valid(i) = true;
     end
+
+    % Seules les simulations effectivement lues entrent dans la LUT.
+    n_skipped = sum(~valid);
+    if n_skipped > 0
+        warning('%d/%d simulations ignorees -- exclues de la LUT.', ...
+                n_skipped, Ncombos);
+    end
+    params     = params(valid, :);
+    signals_4D = signals_4D(valid, :, :, :);
     
     % Save look-up table
     save(fullfile(projectpath, 'lookup_table.mat'), ...

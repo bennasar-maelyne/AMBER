@@ -27,12 +27,14 @@ population_type = 'lognorm';
 population_label = [population_type,'_population_RealisticTests2_V3_necrosis'];
 projectpath = fullfile(root,projname,population_label);
 
-streamline = 1;
-bval = [0, 0.25, 0.5, 0.7, 0.8, 1.0, 1.2, 1.6, 2.0, 3.5];
-bvec = [1 0 1; -1 0 1; 0 1 1; 0 1 -1; 1 1 0; -1 1 0]./sqrt(2);
+bval = [0, 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5];
 
-% Number of sphere_XXXX folders actually present (rather than a hardcoded count)
+% Number of sphere_XXXX folders actually present (rather than a hardcoded count).
+% Filter to directories only: this folder also holds stray files whose name
+% starts with "sphere_" (e.g. sphere_before_nec.zip), which a plain
+% "sphere_*" glob would otherwise miscount as an extra combo.
 sphere_dirs = dir(fullfile(projectpath, 'sphere_*'));
+sphere_dirs = sphere_dirs([sphere_dirs.isdir]);
 Ncombos = numel(sphere_dirs);
 if Ncombos == 0
     error('No sphere_XXXX folders found in %s — did you copy over the output of cellsize_sphere_PGSE_geometry_generation_V4.m?', projectpath);
@@ -51,9 +53,24 @@ cd(test_data);
 
 sig_diravg_all = [];
 params = zeros(Ncombos, 10); % dt,TN,NPar,Din,Dex,kappa_alive,kappa_dead,f_alive,initFlag,res
+processed_idx = [];   % sphere indices actually processed (skips leave gaps in i)
+skipped_idx   = [];   % sphere indices skipped (no simulation output)
 
 for i = 1:Ncombos
     current_target = fullfile(root,projname,population_label,sprintf('sphere_%04u',i));
+
+    % Some spheres failed CPU packing upstream at f=0 (empty phantom: zero
+    % cells to place -> degenerate rCir/res, refused before GPU dispatch;
+    % see MANIFEST.csv status=FAILED_bad_geometry and each sphere's own
+    % rerun_patched.log) and never produced sim_para.txt/sig_diffusion.txt.
+    % Skip them instead of erroring — f=0 is a trivial/degenerate corner
+    % (empty voxel, S/S0=1 by construction) already excluded from
+    % lookup_table_optim.mat's own coverage (f in [0.001, 1.0]).
+    if ~exist(fullfile(current_target, 'sim_para.txt'), 'file')
+        skipped_idx = [skipped_idx, i]; %#ok<AGROW>
+        continue;
+    end
+    processed_idx = [processed_idx, i]; %#ok<AGROW>
 
     param_i = load(fullfile(current_target, 'sim_para.txt'));
     params(i,:) = param_i(:)';
@@ -140,9 +157,29 @@ for i = 1:Ncombos
     end
 end
 
+if ~isempty(skipped_idx)
+    fprintf('\n[WARNING] Skipped %d/%d spheres with no simulation output ', ...
+        numel(skipped_idx), Ncombos);
+    fprintf('(failed upstream geometry at f=0, see MANIFEST.csv).\n');
+    writematrix(skipped_idx(:), fullfile(test_data,'skipped_spheres.txt'));
+end
+
+% Row k of params_in.txt / Dcoeff_list_all.txt / TD_all.txt / f_alive_all.txt
+% / etc. below corresponds to original sphere processed_idx(k), NOT to
+% sphere_%04u with i=k (processing order != sphere numbering once spheres
+% are skipped). Save this mapping explicitly so downstream consumers (the
+% Python LUT extraction script, or a manual audit) don't have to re-derive
+% it from Ncombos/skipped_idx.
+writematrix(processed_idx(:), fullfile(test_data,'processed_sphere_ids.txt'));
+
 %% Save aggregated outputs
+% Index params by processed_idx (not 1:size(Dtot,2)): skipped spheres leave
+% gaps in the sphere index i, while Dtot/f_alivetot/etc. are appended
+% contiguously in processing order, so processed_idx is what keeps rows of
+% params aligned with the corresponding columns of Dtot and the other
+% per-sphere outputs below.
 writematrix(Dtot, fullfile(test_data,'Dcoeff_list_all.txt'));
-writematrix(params(1:size(Dtot,2),:), fullfile(test_data,'params_in.txt'));
+writematrix(params(processed_idx,:), fullfile(test_data,'params_in.txt'));
 writematrix(TDtot, fullfile(test_data,'TD_all.txt'));
 writematrix(f_alivetot, fullfile(test_data,'f_alive_all.txt'));
 writematrix(k_alivetot, fullfile(test_data,'kappa_alive_all.txt'));

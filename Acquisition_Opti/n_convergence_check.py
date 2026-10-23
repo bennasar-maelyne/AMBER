@@ -19,7 +19,7 @@ import os
 import itertools
 import numpy as np
 
-from opt_engine import load_lut, build_tri, sample_phenotype, interpolate_batch, discrimination_metrics
+from opt_engine import get_lut, sample_phenotype, interpolate_batch, discrimination_metrics
 from tumor_catalog import CATALOG
 
 N_VALUES = [50, 100, 250, 500, 1000, 2000]
@@ -32,9 +32,12 @@ os.makedirs(RESULTS_DIR, exist_ok=True)
 
 
 def main():
-    lut_path = CATALOG[0]["lut"]
-    params_lut, sig_norm, bval, TD, delta = load_lut(lut_path)
-    tri = build_tri(params_lut)
+    # One LUT per distinct phenotype["lut"] path, cached (get_lut) -- the 5
+    # phenotypes sharing lookup_table_optim.mat still build a single shared
+    # triangulation between them, as before necrosis introduced a 2nd LUT.
+    luts = {path: get_lut(path) for path in sorted(set(p["lut"] for p in CATALOG))}
+    ref = next(iter(luts.values()))
+    bval = ref["bval"]
 
     b0_idx    = int(np.where(bval == 0)[0][0])
     b_use_idx = [i for i in range(len(bval)) if i != b0_idx]
@@ -51,8 +54,9 @@ def main():
             sigs = {}
             for pheno in CATALOG:
                 name = pheno["name"]
+                lut  = luts[pheno["lut"]]
                 samples = sample_phenotype(pheno, n=n, seed=seed)
-                sigs_full = interpolate_batch(samples, sig_norm, tri)
+                sigs_full = interpolate_batch(samples, lut["sig_norm"], lut["tri"])
                 sigs_use = sigs_full[:, :, b_use_idx]
                 valid = ~np.isnan(sigs_use).any(axis=(1, 2))
                 sigs[name] = sigs_use[valid]

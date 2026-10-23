@@ -72,18 +72,58 @@ classdef packsph < handle
             % compile and run Donev's C code
             root_tmp = pwd;
             cd(fullfile(root,'spheres_poly'));
+            % Nom de l'executable selon la plateforme. Le binaire livre dans le
+            % depot etait un Mach-O (macOS) : sous Windows il ne s'executait pas,
+            % system() renvoyait une erreur que personne ne testait, et dlmread
+            % relisait le write.dat du run precedent. Toutes les LUT generees
+            % entre 09/2025 et 09/2026 sont figees sur une seule configuration
+            % a cause de ca.
+            exeName = 'spheres';
+            if ispc, exeName = 'spheres.exe'; end
+            if ispc, exeCmd = exeName; else, exeCmd = ['./' exeName]; end
             if compileFlag
                 disp('compiling .............');
-                system('g++ -O3 -ffast-math -o spheres neighbor.C spheres.C box.C sphere.C event.C heap.C read_input.C');
+                % -static* : sans cela le binaire MinGW depend de
+                % libstdc++-6.dll, libgcc_s_seh-1.dll et libwinpthread-1.dll,
+                % qui sont dans /mingw64/bin mais PAS dans le PATH que MATLAB
+                % donne a system(). Le packer ne demarrerait pas, et on ne
+                % l'apprendrait qu'a la premiere sphere.
+                [st,out] = system(['g++ -O3 -ffast-math -static -static-libgcc ' ...
+                    '-static-libstdc++ -o ' exeName ...
+                    ' neighbor.C spheres.C box.C sphere.C event.C heap.C read_input.C']);
+                if st ~= 0
+                    cd(root_tmp);
+                    error('packsph:compileFailed', ...
+                        ['Compilation du packer echouee (statut %d). g++ est-il dans ' ...
+                         'le PATH de MATLAB ?\n%s'], st, out);
+                end
             end
+            if exist(fullfile(pwd,exeName),'file') ~= 2
+                cd(root_tmp);
+                error('packsph:noExecutable', ...
+                    ['%s introuvable. Relancer avec compileFlag=1 : un binaire compile ' ...
+                     'pour une autre plateforme ne s''executera pas ici.'], exeName);
+            end
+            % write.dat est supprime AVANT le run : s'il n'est pas recree, c'est
+            % que le packer n'a rien produit, et on le sait au lieu de relire
+            % silencieusement la sortie precedente.
+            outputfilename = fullfile(root,'spheres_poly/write.dat');
+            if exist(outputfilename,'file') == 2, delete(outputfilename); end
             disp('running C ...........');
             tic;
-            system('./spheres inputN'); % run
+            [st,out] = system([exeCmd ' inputN']);
             toc;
             cd(root_tmp);
+            if st ~= 0
+                error('packsph:packerFailed', ...
+                    'Le packer a renvoye le statut %d.\n%s', st, out);
+            end
+            if exist(outputfilename,'file') ~= 2
+                error('packsph:noOutput', ...
+                    'Le packer n''a pas ecrit write.dat : aucun empilement produit.');
+            end
             
             % Save final packing
-            outputfilename = fullfile(root,'spheres_poly/write.dat');
             M = dlmread(outputfilename,'',6,0);
             xc = M(:,1); yc = M(:,2); zc = M(:,3); rc = M(:,4)/2;
             
@@ -97,7 +137,22 @@ classdef packsph < handle
             res = mean(rinit_adj)/mean(rc);
             rc = rc-gap/res/2;
             
-            fprintf('Sphere volume fraction = %.4f\n',sum(4/3*pi*rc.^3));
+            % Fraction REELLEMENT empaquetee. Elle peut rester sous la cible quand
+            % l'empilement se bloque (~0.67 pour des spheres polydisperses, moins
+            % si la distribution est etroite) : c'est physique, pas une erreur.
+            % Mais c'est CETTE valeur, et non la cible, qui decrit la geometrie --
+            % elle est ecrite sur disque pour que l'extraction de la LUT l'utilise
+            % comme coordonnee plutot que la valeur demandee.
+            f_achieved = sum(4/3*pi*rc.^3);
+            fprintf('Sphere volume fraction = %.4f (cible %.4f)\n', f_achieved, maxdensity);
+            if f_achieved < maxdensity*0.99
+                warning('packsph:densityNotReached', ...
+                    ['Fraction cible %.4f non atteinte : %.4f (blocage de l''empilement). ' ...
+                     'C''est %.4f qui decrit la geometrie.'], maxdensity, f_achieved, f_achieved);
+            end
+            fid = fopen(fullfile(target,'phantom_f_achieved.txt'),'w');
+            fprintf(fid,'%.6f\n', f_achieved);
+            fclose(fid);
             
             % Create lookup table
             [A,~,Nmax] = this.createlookuptable(n,xc,yc,zc,rc);
@@ -246,9 +301,18 @@ classdef packsph < handle
                                         A(ti,tj,tk) = A(ti,tj,tk)*Nmax + i;
                                         B(ti,tj,tk) = 2;
                                     else                   % > 2 spheres
-                                        fprintf('More than 2 spheres in one pixel.\n');
-                                        fprintf('Use larger matrix size for the table.\n');
-                                        pause;
+                                        % Etait un `pause`, qui bloquait le script en
+                                        % attendant une touche -- inacceptable dans un
+                                        % run de plusieurs milliers de spheres lance sans
+                                        % surveillance. Mesure sur un empilement a
+                                        % densite 0.693 (le maximum atteignable) : aucun
+                                        % voxel ne touche 3 spheres avec n = 200, donc ce
+                                        % cas ne devrait pas se produire. S'il se produit,
+                                        % il faut augmenter n, et mieux vaut le savoir
+                                        % tout de suite qu'au retour de vacances.
+                                        error('packsph:voxelOverfull', ...
+                                            ['Plus de 2 spheres dans le voxel (%d,%d,%d). ' ...
+                                             'Augmenter n (actuellement %d).'], ti, tj, tk, n);
                                     end
                                 end                    
                             end
@@ -342,8 +406,12 @@ classdef packsph < handle
                while (overlap==1)
                   overlap=0;
                   x(ncurr)=rand; y(ncurr)=rand; z(ncurr)=rand;
+                  % Marge de 0.1 % sur la distance minimale. A la densite
+                  % initiale de 1 % l'espace libre est enorme, donc ca ne coute
+                  % rien, et ca evite qu'une paire tangente a la precision
+                  % machine pres ne devienne recouvrante en aval.
                   for nprev=1:ncurr-1
-                     if dist2(x(ncurr),y(ncurr),z(ncurr),x(nprev),y(nprev),z(nprev))<=(rs(ncurr)+rs(nprev))^2, overlap=1; ncurr; break, end
+                     if dist2(x(ncurr),y(ncurr),z(ncurr),x(nprev),y(nprev),z(nprev))<=((rs(ncurr)+rs(nprev))*1.001)^2, overlap=1; break, end
                   end
                end
             end
@@ -357,7 +425,18 @@ classdef packsph < handle
             fprintf(fid,'10 01\n');
             fprintf(fid,'T T\n');
             for n=1:N
-               fprintf(fid, '%e %e %f %f %f\n', rs(n), rs(n), 1.0, x(n), y(n), z(n));
+               % Etait '%e %e %f %f %f' : SIX valeurs pour CINQ specificateurs,
+               % donc MATLAB recyclait le format et z partait sur la ligne
+               % suivante. Le flux restait lisible (le C lit en format libre),
+               % mais x et y n'avaient que 6 decimales. Or le test de
+               % non-recouvrement ci-dessus travaille en double precision :
+               % apres arrondi a 1e-6, une paire tout juste tangente devient
+               % recouvrante, et le packer s'arrete sur
+               % "error, i and j are overlapping at time 0". C'est ce qui a
+               % tue le run a la sphere 308 (C = -4.26e-08, du meme ordre que
+               % l'arrondi). Ecriture en precision complete.
+               fprintf(fid, '%.17g %.17g %.17g %.17g %.17g %.17g\n', ...
+                   rs(n), rs(n), 1.0, x(n), y(n), z(n));
             end
             fclose(fid);
         end

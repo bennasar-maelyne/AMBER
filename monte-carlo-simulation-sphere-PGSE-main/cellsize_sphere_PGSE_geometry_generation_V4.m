@@ -72,7 +72,23 @@ clear
 restoredefaultpath
 root0 = fileparts(mfilename('fullpath'));
 addpath(genpath(fullfile(root0,'lib')));
-root = fullfile(root0,'data');
+% Ou ecrire les geometries.
+% <repo>/data est dans OneDrive : le Bureau de cette machine est redirige vers
+% C:\Users\maely\OneDrive\Bureau, donc tout le depot est synchronise. Y generer
+% 3928 spheres (~85 Go, ~106 000 fichiers) declencherait une synchronisation
+% massive vers le cloud -- connexion saturee, quota depasse, et aucune garantie
+% que les fichiers soient encore disponibles localement au moment de les envoyer
+% au GPU (OneDrive les remplace par des espaces reserves).
+% La racine ci-dessous est hors des trois racines OneDrive de la machine.
+% Les geometries sont volumineuses mais jetables : une fois envoyees au cluster,
+% seul le .mat produit par l'extraction compte, et lui reste dans le depot.
+data_root = 'C:\Users\maely\AMBER_geometries';
+% data_root = fullfile(root0,'data');   % <- ancien comportement (dans OneDrive)
+if ~exist(data_root,'dir')
+    mkdir(data_root);
+    fprintf('Racine de donnees creee : %s\n', data_root);
+end
+root = data_root;
 root_code = fullfile(root0,'lib','packing');
 root_helper = fullfile(root0,'helper_functions');
 addpath(root_helper);
@@ -80,34 +96,118 @@ projname = 'AMBER_maelyne';
 
 %% Project setup
 population_type = 'lognorm'; % 'uniform' 'lognorm'
-population_label = [population_type,'_population_RealisticTests2_V3_necrosis'];
+
+% Which campaign this run generates. The two differ only by their acquisition
+% sequence and by which design blocks they carry; packing, file writing and
+% every downstream step are shared. Hence ONE script with a switch rather than
+% a fourth fork -- the V2/V3/V4 family already drifted apart on TD, bval and
+% pulse_width, which is how the necrosis LUT was nearly built on the wrong grid.
+%   'optimisation' : block S + block N + sensitivity arms, optimisation sequence
+%   'validation'   : block S only (single population), clinical sequence
+campaign = 'optimisation';
+
+% How the parameter space is sampled.
+%   'targeted'   sample inside the phenotype boxes of the catalogue, widened by
+%                MARGIN. The six boxes together occupy 4.9% of the admissible
+%                hypercube, so a uniform design spends ~95% of its simulations
+%                where no phenotype ever lives. Measured on the previous LUT:
+%                of its 1066 points, Cyst contained 0, Small cells 0,
+%                Fibrosis 1, Edema 7, Large cells 15 -- i.e. two phenotypes out
+%                of five were interpolated from simplices spanning the whole
+%                parameter space. This mode fixes that and costs ~10x less.
+%   'hypercube'  the former uniform Sobol design over the full ranges. Kept for
+%                reproducing the previous campaign and for any study that needs
+%                the whole space rather than the catalogue.
+design = 'hypercube';
+
+% Recompiler le packer au passage de la premiere sphere. A mettre a false si
+% g++ n'est pas dans le PATH de MATLAB : le binaire livre dans
+% lib/packing/spheres_poly/ a ete construit le 2026-09-23 a partir des sources
+% corrigees (box.C portable et reproductible) et lie statiquement, donc il tourne
+% sans MSYS2. Ne le mettre a false que si vous n'avez PAS touche aux sources du
+% packer depuis -- sinon on retombe exactement sur le bug du binaire perime.
+force_compile = false;
+
+% Reprise apres interruption. Une sphere dont population_stats.txt existe est
+% complete : c'est le dernier fichier ecrit par l'iteration. Mettre a false pour
+% forcer la regeneration integrale (par exemple apres un changement du code
+% d'empaquetage, qui rendrait les anciennes spheres incoherentes avec les
+% nouvelles).
+resume = true;
+
+MARGIN     = 0.30;  % box widening. Must exceed the +-20% bound perturbation of
+                     % the robustness analysis (plan P3.6), so that perturbed
+                     % phenotype bounds still fall inside the sampled region.
+n_per_box  = 80;    % points per non-necrotic phenotype box (4 free params)
+n_necrosis = 250;   % points in the necrosis box (6 free params)
+n_validation = 250; % points in the validation slab (see below)
+
+switch campaign
+    case 'optimisation'
+        population_label = [population_type,'_population_V5_optimisation'];
+    case 'validation'
+        population_label = [population_type,'_population_V5_validation'];
+    otherwise
+        error('campaign:unknown', ...
+            'campaign must be ''optimisation'' or ''validation'' (got ''%s'').', campaign);
+end
 projectpath = fullfile(root,projname,population_label);
 if ~exist(projectpath,'dir')
     mkdir(projectpath)
 end
 
 %% Generate or load parameters
-% Ranges per Paper_v4 Table 1 (LUT2, acquisition-optimization LUT).
+% Ranges per Paper-revision/spec_generation_LUT.md (2026-09-23). Changes from
+% the previous campaign, each with its justification:
+%   - f now starts at 0.002, never 0. A target of 0 makes packsph rescale every
+%     radius to zero, so res = inf and the phantom is empty: that is exactly the
+%     192 spheres that failed with "degenerate phantom geometry" last time.
+%   - f now stops at 0.60. The packer jams at 0.633 for near-monodisperse radii
+%     (0.646 at cv=0.2, 0.669 at cv=0.4, 0.693 at cv=0.6) -- random close packing.
+%     0.60 leaves margin so EVERY configuration reaches its target whatever its
+%     polydispersity. This also fixes the Small-cells upper bound (plan P2.1).
+%   - the third sampled axis is now the RATIO cv = rsd/rmean, not rsd in um.
+%     Sampling rsd in [0,12] against rmean in [1,20] independently made 27% of
+%     the Sobol points hit the "if ri_sd > ri" clamp and collapse onto cv = 1.
+%   - kappa_dead now reaches 1.0 um/ms. At the old 0.3 the exchange time
+%     tau = r/3k is 5.6-11 ms, the same order as the diffusion times, i.e. still
+%     an intermediate regime. tau only becomes negligible against TD around
+%     k = 1.0. RMS handles it: the permeation probability is 0.023 there and
+%     only saturates at k ~ 205 um/ms.
+%   - rmean starts at 2 um rather than 1: a 1 um cell radius has no histological
+%     meaning, the bound only existed to widen the convex hull.
 Dex_sample.lb = 0.5;
 Dex_sample.ub = 3.0;
-rmean_sample.lb = 1;   % radius mean, um
+rmean_sample.lb = 2;   % radius mean, um
 rmean_sample.ub = 20;
-rsd_sample.lb = 0;     % radius std, um
-rsd_sample.ub = 12;
-f_sample.lb = 0;       % total cell volume fraction
-f_sample.ub = 1.0;
+cv_sample.lb = 0.05;   % radius sd / radius mean (dimensionless)
+cv_sample.ub = 0.60;
+f_sample.lb = 0.002;   % total cell volume fraction -- never 0
+f_sample.ub = 0.60;    % packing jams at 0.633 for cv = 0.05
 kappa_dead_sample.lb = 0.04;   % permeability of dead cells (higher than alive cells)
-kappa_dead_sample.ub = 0.3;
+kappa_dead_sample.ub = 1.0;    % up to effectively free exchange (liquefaction)
 f_alive_sample.lb = 0.0;       % fraction of alive cells among the cells
 f_alive_sample.ub = 1.0;
 
+if strcmp(campaign, 'validation')
+    % LUT1 range (paper Table 1): Dex bracketed to what the two-patient cohort
+    % actually shows, rather than the wider optimisation envelope.
+    Dex_sample.lb = 1.0;
+end
+
 kappa_alive_fixed = 0.01;  % um/ms — fixed value, Paper_v4 Sec. 2.1 (Stanisz et al. 1997)
+Din_fixed = 1.0;           % um^2/ms — baseline intracellular diffusivity; swept in the Din arm
 swelling_factor_fixed = 1.2;  % necrotic:viable radius ratio — fixed value, Paper_v4 Sec. 2.2
 
+switch design
+case 'hypercube'
 tic
 Ncombos = 2^10;
+% NOTE: the third argument is now cv = rsd/rmean, not rsd. get_sobol_samples_V4
+% refuses to reuse a sobol_array.txt generated for different bounds, so an array
+% left over from the previous campaign cannot be picked up silently.
 params = get_sobol_samples_V4(projectpath, root_helper, Dex_sample, rmean_sample, ...
-    rsd_sample, f_sample, kappa_dead_sample, f_alive_sample, Ncombos);
+    cv_sample, f_sample, kappa_dead_sample, f_alive_sample, Ncombos);
 elapsed_time = toc;
 disp(['Sobol distribution generated in ', num2str(elapsed_time, '%.2f'), ' secondes for ', num2str(Ncombos), ' combos.'])
 
@@ -122,7 +222,7 @@ disp(['Sobol distribution generated in ', num2str(elapsed_time, '%.2f'), ' secon
 % "extreme corners" arm of the kappa_alive sensitivity sub-study below.
 levels = [Dex_sample.lb,        Dex_sample.ub; ...
           rmean_sample.lb,      rmean_sample.ub; ...
-          rsd_sample.lb,        rsd_sample.ub; ...
+          cv_sample.lb,         cv_sample.ub; ...
           f_sample.lb,          f_sample.ub; ...
           kappa_dead_sample.lb, kappa_dead_sample.ub; ...
           f_alive_sample.lb,    f_alive_sample.ub];
@@ -143,12 +243,174 @@ end
 end
 end
 end
+% cv -> rsd (um). Done here, once, on both arrays: everything downstream keeps
+% working in rsd as before. Because cv <= 0.60 by construction, rsd can never
+% exceed rmean, so the "if ri_sd > ri" clamp further down is now unreachable.
+params(:,3)       = params(:,3)       .* params(:,2);
+extra_points(:,3) = extra_points(:,3) .* extra_points(:,2);
+
+params_sobol = params;   % kept aside for the block-S projection below
+
 params = [params; extra_points];
+
+%% Block S -- single-population sub-block (f_alive = 1 exactly)
+% The five non-necrotic phenotypes (Edema, Cyst, Large cells, Small cells,
+% Fibrosis) need only 4 free parameters. Interrogating them in the full 6D
+% space would give 1024^(1/6) = 3.2 points per dimension instead of
+% 1024^(1/4) = 5.7 -- a real loss of interpolation accuracy for 10 of the 15
+% phenotype pairs, in exchange for nothing.
+%
+% So the campaign carries a sub-block where f_alive is exactly 1: no dead
+% cells, so kappa_dead and swelling_factor are inert. These are genuine
+% single-population geometries living in the same file as the two-population
+% ones. opt_engine.py selects them with f_alive == 1 and triangulates that
+% subset in 4D, exactly as it used to do with lookup_table_optim.mat.
+% This is what replaces the former pair of optimisation LUTs, and it makes
+% plan task P1.4 (consistency between the two LUTs) moot: they are now the
+% same file, consistent by construction.
+%
+% Geometry re-uses the 4D projection of the same Sobol sequence. A Sobol
+% sequence stays low-discrepancy when projected onto a subset of its
+% dimensions, so no second sampling machinery is needed -- and each block-S
+% point is paired with a block-N point sharing (Dex, rmean, rsd, f), which
+% gives a free "same microstructure, with and without dead cells" comparison.
+levels4 = [Dex_sample.lb,   Dex_sample.ub; ...
+           rmean_sample.lb, rmean_sample.ub; ...
+           cv_sample.lb,    cv_sample.ub; ...
+           f_sample.lb,     f_sample.ub];
+blockS_corners = zeros(2^4, 4);
+row = 0;
+for i1 = 1:2
+for i2 = 1:2
+for i3 = 1:2
+for i4 = 1:2
+    row = row + 1;
+    blockS_corners(row,:) = [levels4(1,i1), levels4(2,i2), levels4(3,i3), levels4(4,i4)];
+end
+end
+end
+end
+blockS_corners(:,3) = blockS_corners(:,3) .* blockS_corners(:,2);   % cv -> rsd (um)
+
+blockS = [params_sobol(:,1:4); blockS_corners];
+% kappa_dead is inert here (no dead cells); pin it to its lower bound so the
+% column stays well defined. f_alive = 1 is what defines the block.
+blockS = [blockS, kappa_dead_sample.lb*ones(size(blockS,1),1), ones(size(blockS,1),1)];
+Ncombos_blockS = size(blockS,1);
+
+switch campaign
+    case 'optimisation'
+        params = [params; blockS];        % 6D Sobol + 6D corners + block S
+    case 'validation'
+        params = blockS;                  % single population only
+end
+
+disp(['Block S (f_alive = 1, single population): ', num2str(Ncombos_blockS), ' combos (', ...
+    num2str(size(params_sobol,1)), ' Sobol projections + 16 corners).'])
+
+case 'targeted'
+%% Targeted design -- sample where the phenotypes actually live
+% Boxes are the catalogue of plan section P2.1, columns [Dex, rmean, rsd, f]
+% (the same column order as `params`). Small cells is capped at the packing
+% ceiling measured in P1.1 (0.60, see spec_generation_LUT.md section 2.1).
+%
+% These bounds are PROVISIONAL: the predictive ADC test (plan P2.2) may move
+% them. That is exactly why every box is widened by MARGIN before sampling and
+% why the boxes actually used are written to disk next to the geometries -- a
+% later run can check whether revised bounds still fall inside what was
+% simulated, instead of silently extrapolating.
+cat_names  = {'Edema', 'Cyst', 'LargeCells', 'SmallCells', 'Fibrosis'};
+cat_bounds = { ...
+    [1.2, 2.0;  5, 10;  1, 3;    0.05,  0.20], ...   % Edema
+    [2.2, 3.0;  5, 10;  1, 3;    0.002, 0.03], ...   % Cyst
+    [1.6, 2.6; 10, 20;  2, 6;    0.35,  0.60], ...   % Large cells
+    [1.3, 2.3;  3,  7;  0.5, 1.5; 0.50, 0.60], ...   % Small cells
+    [0.5, 1.2;  3,  7;  1, 3;    0.10,  0.35] };     % Fibrosis
+% Necrosis adds kappa_dead and f_alive: [Dex, rmean, rsd, f, kappa_dead, f_alive]
+necrosis_bounds = [1.5, 2.8; 5, 10; 1, 3; 0.25, 0.45; 0.15, 0.30; 0.20, 0.40];
+% The validation LUT is not a catalogue: during the joint fit, rmean and rsd are
+% FIXED per ROI by histology (6.54-7.59 um and 0.72-0.92 um over the 8 ROIs) and
+% only f_eff = k_det * f_vivo and Dex are searched. So the region that has to be
+% covered is a thin slab, not a hypercube.
+validation_bounds = [1.0, 3.0; 6.0, 8.2; 0.65, 1.00; 0.01, 0.60];
+
+rng(77);   % reproducible targeted draw
+
+glb = [Dex_sample.lb, rmean_sample.lb, NaN, f_sample.lb, kappa_dead_sample.lb, f_alive_sample.lb];
+gub = [Dex_sample.ub, rmean_sample.ub, NaN, f_sample.ub, kappa_dead_sample.ub, f_alive_sample.ub];
+
+params = [];
+box_report = {};
+switch campaign
+    case 'optimisation'
+        boxes  = [cat_bounds, {necrosis_bounds}];
+        labels = [cat_names,  {'Necrosis'}];
+        counts = [repmat(n_per_box, 1, numel(cat_bounds)), n_necrosis];
+    case 'validation'
+        boxes  = {validation_bounds};
+        labels = {'ValidationSlab'};
+        counts = n_validation;
+end
+
+for bb = 1:numel(boxes)
+    B = boxes{bb};
+    d = size(B,1);                       % 4 or 6 free parameters
+    c = mean(B,2);
+    h = (B(:,2) - B(:,1))/2 * (1 + MARGIN);
+    lo = c - h;   hi = c + h;
+    % Clip to the globally admissible ranges: a widened box can otherwise ask
+    % for f above the packing ceiling or kappa_dead outside the LUT envelope.
+    for j = [1 2 4 5 6]
+        if j <= d && ~isnan(glb(j))
+            lo(j) = max(lo(j), glb(j));
+            hi(j) = min(hi(j), gub(j));
+        end
+    end
+    if any(hi <= lo)
+        error('design:emptyBox', 'Box %s is empty after clipping.', labels{bb});
+    end
+    U = lhsdesign(counts(bb), d);
+    pts = lo' + U .* (hi - lo)';
+    % rsd has no bound of its own: it is admissible through cv = rsd/rmean.
+    pts(:,3) = min(max(pts(:,3), cv_sample.lb*pts(:,2)), cv_sample.ub*pts(:,2));
+    if d == 4
+        % non-necrotic phenotype (or validation slab): single population
+        pts = [pts, kappa_dead_sample.lb*ones(counts(bb),1), ones(counts(bb),1)];
+    end
+    params = [params; pts];
+    box_report(end+1,:) = {labels{bb}, counts(bb), lo', hi'};   %#ok<AGROW>
+end
+
+% Write the boxes actually sampled, so a later run can verify that revised
+% catalogue bounds are still covered rather than silently extrapolated.
+if ~exist(projectpath,'dir'), mkdir(projectpath); end
+fid = fopen(fullfile(projectpath,'design_boxes.txt'),'w');
+fprintf(fid,'# targeted design, margin %.2f\n', MARGIN);
+fprintf(fid,'# label n_points lo(Dex,rmean,rsd,f[,kappa_dead,f_alive]) hi(...)\n');
+for bb = 1:size(box_report,1)
+    fprintf(fid,'%s %d', box_report{bb,1}, box_report{bb,2});
+    fprintf(fid,' %g', box_report{bb,3});
+    fprintf(fid,' %g', box_report{bb,4});
+    fprintf(fid,'\n');
+end
+fclose(fid);
+
+Ncombos_blockS = sum(cellfun(@(x) x, box_report(:,2)));
+disp(['Targeted design: ', num2str(size(params,1)), ' combos over ', ...
+    num2str(numel(boxes)), ' boxes widened by ', num2str(100*MARGIN), '%.'])
+for bb = 1:size(box_report,1)
+    disp(['   ', box_report{bb,1}, ': ', num2str(box_report{bb,2}), ' points'])
+end
+
+end   % switch design
 
 Ncombos_main = size(params,1);
 
 %% Sensitivity sub-study: kappa_alive and swelling_factor sweeps (Option B,
 %% bundled in this run)
+% Optimisation campaign only: the validation LUT is a consistency check against
+% clinical data, not a robustness study, and carries no sensitivity arms.
+if strcmp(campaign, 'optimisation') && strcmp(design, 'hypercube')
 % Reviewer-robustness request (Josh/[chercheur], 2026-08): test whether
 % varying kappa_alive and the necrotic:viable radius ratio (swelling_factor)
 % changes the signal. Bundled here (not a separate GPU request) so both
@@ -173,9 +435,10 @@ n_interior = 60;  % 10x the 6 free dimensions, per Loeppky, Sacks & Welch (2009)
                    % this budget applies to the interior points only, not the 64-corner arm.
 rng(42);  % reproducible draw — document seed in Methods if this sub-study is reported
 lhs_unit = lhsdesign(n_interior, 6);
-lb6 = [Dex_sample.lb, rmean_sample.lb, rsd_sample.lb, f_sample.lb, kappa_dead_sample.lb, f_alive_sample.lb];
-ub6 = [Dex_sample.ub, rmean_sample.ub, rsd_sample.ub, f_sample.ub, kappa_dead_sample.ub, f_alive_sample.ub];
+lb6 = [Dex_sample.lb, rmean_sample.lb, cv_sample.lb, f_sample.lb, kappa_dead_sample.lb, f_alive_sample.lb];
+ub6 = [Dex_sample.ub, rmean_sample.ub, cv_sample.ub, f_sample.ub, kappa_dead_sample.ub, f_alive_sample.ub];
 interior_points = lb6 + lhs_unit .* (ub6 - lb6);
+interior_points(:,3) = interior_points(:,3) .* interior_points(:,2);   % cv -> rsd (um)
 
 % --- kappa_alive arm (swelling_factor held at its main-block baseline) ---
 % extra_points corners: only the NEW kappa_alive values (0.01 baseline
@@ -257,15 +520,84 @@ end
 pheno_arm_swell   = swelling_factor_fixed * ones(size(pheno_arm_kappa));
 Ncombos_pheno_arm = size(pheno_arm_geom,1);
 
-sens_geom     = [kappa_arm_geom;  swell_arm_geom;  pheno_arm_geom];
-sens_kappa    = [kappa_arm_kappa; swell_arm_kappa; pheno_arm_kappa];
-sens_swelling = [kappa_arm_swell; swell_arm_swell; pheno_arm_swell];
+% --- Din arm ---------------------------------------------------------------
+% Din = 1.0 um^2/ms is a fixed assumption of the model and is listed as such
+% among the limitations of the Discussion. A reviewer will ask what happens if
+% it is wrong. Sweeping it on a subset of the interior points answers that for
+% the price of a few dozen simulations, and closes plan decision D0.6.
+% Coupe le 2026-09-23 (decision Maelyne) : on garde la sensibilite telle qu'elle
+% etait concue avant, sans ajouter de dimension. Le bras reste ecrit et se
+% rallume en passant ce drapeau a true -- utile si un relecteur demande ce qui
+% se passe quand Din s'ecarte de 1.0, ce que la Discussion liste comme limite.
+include_Din_arm = false;
+
+Din_sweep = [0.5, 1.5];   % 1.0 is the baseline, already in the main block
+n_Din_geom = 30;          % first 30 interior LHS points
+if include_Din_arm
+    Din_arm_base = interior_points(1:n_Din_geom, :);
+    [gidxd, didx] = ndgrid(1:n_Din_geom, 1:numel(Din_sweep));
+    Din_arm_geom  = Din_arm_base(gidxd(:), :);
+    Din_arm_Din   = Din_sweep(didx(:))';
+else
+    Din_arm_geom = zeros(0,6);
+    Din_arm_Din  = zeros(0,1);
+end
+Ncombos_Din_arm = size(Din_arm_geom,1);
+
+% --- Seed-replicate arm ----------------------------------------------------
+% The CUDA walker seed is drawn from /dev/urandom at every run
+% (main_PGSE_bvec_necrosis.cu, l. 1113), so simply submitting the same
+% geometry twice yields an independent Monte Carlo realisation -- no code
+% change needed. 20 duplicated geometries give an empirical null distribution
+% for the MC noise floor (plan task P1.3, the "option MC" of D0.6).
+% Coupe le 2026-09-23, meme raison. Note pour plus tard : une estimation du
+% plancher de bruit MC existe deja sans ce bras -- les 203 groupes de doublons
+% de l'ancienne LUT de validation donnent un ecart intra-groupe maximal de
+% 0.0031 (P1.1d), coherent avec le calcul analytique de P1.3.
+include_seed_replicates = false;
+
+n_replicates = 20;
+if include_seed_replicates
+    replicate_geom = interior_points(1:n_replicates, :);
+else
+    replicate_geom = zeros(0,6);
+end
+Ncombos_replicate = size(replicate_geom,1);
+
+sens_geom     = [kappa_arm_geom;  swell_arm_geom;  pheno_arm_geom;  Din_arm_geom;  replicate_geom];
+sens_kappa    = [kappa_arm_kappa; swell_arm_kappa; pheno_arm_kappa; ...
+                  kappa_alive_fixed*ones(Ncombos_Din_arm,1); ...
+                  kappa_alive_fixed*ones(Ncombos_replicate,1)];
+sens_swelling = [kappa_arm_swell; swell_arm_swell; pheno_arm_swell; ...
+                  swelling_factor_fixed*ones(Ncombos_Din_arm,1); ...
+                  swelling_factor_fixed*ones(Ncombos_replicate,1)];
+sens_Din      = [Din_fixed*ones(Ncombos_kappa_arm + Ncombos_swell_arm + Ncombos_pheno_arm, 1); ...
+                  Din_arm_Din; ...
+                  Din_fixed*ones(Ncombos_replicate,1)];
 sens_dim      = [repmat({'kappa_alive'}, Ncombos_kappa_arm, 1); ...
                   repmat({'swelling_factor'}, Ncombos_swell_arm, 1); ...
-                  repmat({'kappa_alive_phenotype'}, Ncombos_pheno_arm, 1)];
+                  repmat({'kappa_alive_phenotype'}, Ncombos_pheno_arm, 1); ...
+                  repmat({'Din'}, Ncombos_Din_arm, 1); ...
+                  repmat({'seed_replicate'}, Ncombos_replicate, 1)];
 sens_phenotype = [repmat({'NA'}, Ncombos_kappa_arm + Ncombos_swell_arm, 1); ...
-                   pheno_arm_label];
+                   pheno_arm_label; ...
+                   repmat({'NA'}, Ncombos_Din_arm + Ncombos_replicate, 1)];
 Ncombos_sens  = size(sens_geom,1);
+
+else   % campaign == 'validation'
+    sens_geom      = zeros(0,6);
+    sens_kappa     = zeros(0,1);
+    sens_swelling  = zeros(0,1);
+    sens_Din       = zeros(0,1);
+    sens_dim       = cell(0,1);
+    sens_phenotype = cell(0,1);
+    Ncombos_sens   = 0;
+end
+
+if Ncombos_sens > 0
+disp(['Din arm: ', num2str(Ncombos_Din_arm), ' combos (', num2str(n_Din_geom), ...
+    ' geometries x ', num2str(numel(Din_sweep)), ' Din values). ', ...
+    'Seed-replicate arm: ', num2str(Ncombos_replicate), ' combos.'])
 
 disp(['Sensitivity sub-study: ', num2str(Ncombos_kappa_arm), ' kappa_alive-arm combos (', ...
     num2str(size(extra_points,1)), ' corners x ', num2str(numel(kappa_alive_test)), ...
@@ -278,6 +610,7 @@ disp(['Sensitivity sub-study: ', num2str(Ncombos_kappa_arm), ' kappa_alive-arm c
     num2str(Ncombos_pheno_arm), ' phenotype-kappa_alive combos (', ...
     num2str(numel(phenotype_names)), ' phenotypes x ', num2str(n_pheno_points), ...
     ' points x ', num2str(numel(kappa_alive_test_incl_baseline)), ' kappa values).'])
+end
 
 %% Assign sampled parameters (main block + sensitivity sub-study)
 Dex         = [params(:,1); sens_geom(:,1)];
@@ -288,6 +621,7 @@ kappa_dead  = [params(:,5); sens_geom(:,5)];
 f_alive     = [params(:,6); sens_geom(:,6)];
 kappa_alive = [kappa_alive_fixed*ones(Ncombos_main,1); sens_kappa];
 swelling_factor = [swelling_factor_fixed*ones(Ncombos_main,1); sens_swelling];
+Din_all     = [Din_fixed*ones(Ncombos_main,1); sens_Din];
 is_sensitivity  = [false(Ncombos_main,1); true(Ncombos_sens,1)];
 sensitivity_dim = [repmat({'none'}, Ncombos_main, 1); sens_dim];
 sensitivity_phenotype = [repmat({'NA'}, Ncombos_main, 1); sens_phenotype];
@@ -298,22 +632,64 @@ Ncombos = numel(Dex);
 % — needed so the necrosis LUT is queryable on the same (TD, bval) grid
 % as the other phenotypes in opt_engine.py, which does not resample
 % across LUTs with different sequences).
-Delta = ones(Ncombos,1)*[20 30 45 60 80];
-
-% Fixed sequence params
-pulse_width = 10; % pulse width, ms
-bval = [0, 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5];  % ms/um^2
-bvec = [1 0 1; -1 0 1; 0 1 1; 0 1 -1; 1 1 0; -1 1 0]./sqrt(2);  % gradient directions
+switch campaign
+    case 'optimisation'
+        Delta = ones(Ncombos,1)*[20 30 45 60 80];
+        pulse_width = 10; % pulse width, ms
+        bval = [0, 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5];  % ms/um^2
+        bvec = [1 0 1; -1 0 1; 0 1 1; 0 1 -1; 1 1 0; -1 1 0]./sqrt(2);
+    case 'validation'
+        % The clinical protocol of the two-patient cohort, read back from the
+        % sequence field of the previous lookup_table_val.mat so the
+        % regenerated LUT stays directly comparable with the measured data
+        % (Average_signal.py expects exactly these 13 b-values). No b = 0:
+        % the LUT is NPar-normalised, so S/S0 needs no zero-b entry.
+        Delta = ones(Ncombos,1)*[19 49];
+        pulse_width = 8;  % pulse width, ms — clinical acquisition
+        bval = [0.1, 0.2, 0.5, 0.7, 1.3, 1.4, 2.6, 3.8, 4.2, 6.0, 7.3, 12.0, 17.8];
+        bvec = readmatrix(fullfile(root_helper,'bvecs_validation_64.txt'));
+        if ~isequal(size(bvec), [64 3])
+            error('sequence:bvecs', ...
+                'bvecs_validation_64.txt should be 64x3, got %dx%d.', size(bvec,1), size(bvec,2));
+        end
+end
 
 % Fixed simulation params
 N = 980;                % number of spheres
 dt = 2e-4;               % time step, ms
 NPar = 1e5;              % # random walkers
-Din = 1;                 % ICS diffusivity, um^2/ms
+% Din is now per-configuration (see the Din arm above); this is the baseline
+% every non-Din-arm configuration uses.
+Din = Din_fixed;         % ICS diffusivity, um^2/ms
 pinit = 3;               % initial position, 1=ICS, 2=ECS, 3=ICS+ECS, 4=center
 threadpb = 256;          % threads per block for cuda (used downstream on the GPU machine)
 n = 200;                 % lookup table matrix size, n x n x n
 gap = 0;                 % minimal distance between spheres, um
+
+%% Verification de la place disponible
+% La table de voxels 200^3 ecrite en texte domine la taille d'une sphere
+% (~20 Mo) ; la campagne precedente pesait 18,9 Mo par sphere, et celle-ci
+% empaquette plus dense donc un peu plus. Mieux vaut s'arreter ici que de
+% decouvrir le disque plein a la sphere 3000, au milieu de la nuit.
+octets_par_sphere = 22e6;
+octets_estimes = Ncombos * octets_par_sphere;
+try
+    libre = java.io.File(root).getUsableSpace();
+    fprintf('Place : %.1f Go estimes pour %d spheres | %.1f Go disponibles sur %s\n', ...
+        octets_estimes/2^30, Ncombos, libre/2^30, root);
+    if libre < octets_estimes*1.1
+        error('disk:insufficient', ...
+            ['Place insuffisante : %.1f Go necessaires (marge 10%% comprise) contre ' ...
+             '%.1f Go disponibles sur %s. Liberer de l''espace, ou generer les deux ' ...
+             'campagnes separement.'], octets_estimes*1.1/2^30, libre/2^30, root);
+    end
+catch ME
+    if strcmp(ME.identifier, 'disk:insufficient')
+        rethrow(ME);
+    end
+    warning('geometry:diskCheck', ...
+        'Impossible de verifier la place disponible (%s) -- on continue.', ME.message);
+end
 
 %% Generate randomly packed spheres and save simulation parameters
 t1 = tic;
@@ -335,11 +711,19 @@ for ii = 1:Ncombos
     pwi = pulse_width(1);
     Td = pwi*ones(size(TD));
 
+    % Used to be "if ri_sd > ri, ri_sd = ri; end", which silently clamped 27% of
+    % the design onto cv = 1. Sampling cv makes that impossible; if it ever
+    % fires again the design is wrong and we want to know.
     if ri_sd > ri
-        ri_sd = ri;
+        error('geometry:cvOutOfRange', ...
+            'Sphere %d: rsd (%g) > rmean (%g) -- the cv sampling is broken.', ...
+            ii, ri_sd, ri);
     end
 
     target = fullfile(root,projname,population_label,sprintf('sphere_%04u',ii));
+    if resume && exist(fullfile(target,'population_stats.txt'),'file') == 2
+        continue;   % deja generee lors d'un run precedent
+    end
     mkdir(target);
 
     cells.target_rad = ri;
@@ -399,18 +783,14 @@ for ii = 1:Ncombos
     ps = packsph_necrosis();
     maxdensity = fi;
     hardwallBC = 0;
-    if ii==1
-        compileFlag = 1;
-    else
-        compileFlag = 0;
-    end
+    compileFlag = force_compile && (ii == 1);
     ps.packing(maxdensity,hardwallBC,rinit,root_code,target,compileFlag,n,gap,cellType,kappa_init)
 
     % Save simulation parameters (consumed by simul3Dsphere_cuda_pgse_bvec_necrosis
     % on the GPU machine)
     fileID = fopen(fullfile(target,'simParamInput.txt'),'w');
     fprintf(fileID,sprintf('%g\n%u\n%u\n%g\n%g\n%g\n%g\n%g\n%u\n%u\n', ...
-        dt, TN, NPar, Din, Dexi, kappa_alivei, kappa_deadi, f_alivei, pinit, threadpb));
+        dt, TN, NPar, Din_all(ii), Dexi, kappa_alivei, kappa_deadi, f_alivei, pinit, threadpb));
     fclose(fileID);
 
     % Diffusion times / pulse widths

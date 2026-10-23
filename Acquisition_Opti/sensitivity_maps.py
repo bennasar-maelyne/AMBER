@@ -33,7 +33,7 @@ import matplotlib.colors as mcolors
 
 # Reuse LUT utilities from opt_engine
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from opt_engine import load_lut, build_tri, interpolate_batch
+from opt_engine import get_lut, interpolate_batch, FIXED_PARAMS_ORDER
 from tumor_catalog import CATALOG
 
 # ── Config ─────────────────────────────────────────────────────────────────────
@@ -53,17 +53,23 @@ PARAMS_SENS = ["f", "Dex", "rmean"]   # parameters to differentiate
 PARAM_IDX   = {"f": 0, "Dex": 1, "rmean": 2, "rsd": 3}
 
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
-LUT_PATH = os.path.join(THIS_DIR, "..", "Validation", "lookup_table_optim.mat")
 OUT_DIR  = os.path.join(THIS_DIR, "Figures", "sensitivity")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 plt.rcParams.update({"font.size": 9})
 
 
-# ── Load LUT ───────────────────────────────────────────────────────────────────
-print("Loading LUT...")
-params_lut, sig_norm, bval, TD_arr, delta = load_lut(LUT_PATH)
-tri = build_tri(params_lut)
+# ── Load every LUT referenced by the catalog (cached by path) ─────────────────
+# f/Dex/rmean/rsd are always the first 4 columns for every phenotype; PARAMS_SENS/
+# PARAM_IDX only ever touch indices 0-2, so nothing below needs to change for
+# the necrosis LUT's extra 2 (fixed) columns.
+print("Loading LUTs...")
+luts = {path: get_lut(path) for path in sorted(set(p["lut"] for p in CATALOG))}
+ref = next(iter(luts.values()))
+bval, TD_arr, delta = ref["bval"], ref["TD"], ref["delta"]
+for path, lut in luts.items():
+    assert np.allclose(lut["bval"], bval) and np.allclose(lut["TD"], TD_arr), \
+        f"{os.path.basename(path)} uses a different (bval, TD) grid — not supported here."
 
 b0_idx    = int(np.where(bval == 0)[0][0])
 bval_use  = np.delete(bval, b0_idx)
@@ -85,26 +91,28 @@ sigma_arr = np.array([sigma_noise(t) for t in TD_arr])   # (N_TD,)
 
 
 # ── Signal at a single point ───────────────────────────────────────────────────
-def signal_at(params_1d):
+def signal_at(params_1d, lut):
     """
-    Interpolate signal for a single (f, Dex, rmean, rsd) point.
+    Interpolate signal for a single point (4D, or 6D for the necrosis LUT).
 
     Returns
     -------
     sig : (N_TD, N_BVAL_USE) or None if outside hull
     """
-    pts = params_1d.reshape(1, 4)
-    out = interpolate_batch(pts, sig_norm, tri)    # (1, N_TD, N_BVAL_full)
-    out_use = out[0][:, b_use_idx]                 # (N_TD, N_BVAL_USE)
+    pts = params_1d.reshape(1, -1)
+    out = interpolate_batch(pts, lut["sig_norm"], lut["tri"])  # (1, N_TD, N_BVAL_full)
+    out_use = out[0][:, b_use_idx]                              # (N_TD, N_BVAL_USE)
     if np.isnan(out_use).any():
         return None
     return out_use
 
 
 # ── Compute ∂S/∂θ at a centre point ───────────────────────────────────────────
-def compute_gradients(center_4d):
+def compute_gradients(center, lut):
     """
     Central finite differences for f, Dex, rmean at the given centre point.
+
+    center : (4,) or (6,) — see signal_at.
 
     Returns
     -------
@@ -116,11 +124,11 @@ def compute_gradients(center_4d):
         idx  = PARAM_IDX[param]
         step = STEPS[param]
 
-        p_plus  = center_4d.copy(); p_plus[idx]  += step
-        p_minus = center_4d.copy(); p_minus[idx] -= step
+        p_plus  = center.copy(); p_plus[idx]  += step
+        p_minus = center.copy(); p_minus[idx] -= step
 
-        s_plus  = signal_at(p_plus)
-        s_minus = signal_at(p_minus)
+        s_plus  = signal_at(p_plus, lut)
+        s_minus = signal_at(p_minus, lut)
 
         if s_plus is None or s_minus is None:
             return None, False
@@ -152,6 +160,7 @@ for pheno in CATALOG:
     name   = pheno["name"]
     label  = pheno["label"]
     bounds = pheno["bounds"]
+    lut    = luts[pheno["lut"]]
 
     # Operating point: centre of bounds
     center = np.array([
@@ -160,8 +169,11 @@ for pheno in CATALOG:
         (bounds["rmean"][0] + bounds["rmean"][1]) / 2,
         (bounds["rsd"][0]   + bounds["rsd"][1])   / 2,
     ])
+    fixed = pheno.get("fixed")
+    if fixed:
+        center = np.concatenate([center, [fixed[p] for p in FIXED_PARAMS_ORDER]])
 
-    grads, ok = compute_gradients(center)
+    grads, ok = compute_gradients(center, lut)
     if not ok:
         print(f"  {name}: operating point outside hull — skipped")
         continue

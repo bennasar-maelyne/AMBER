@@ -302,7 +302,7 @@ print(f"Fig 2 saved -> {out2}")
 # =============================================================================
 short_label = {
     "edema": "Edema", "cyst": "Cyst", "large_cells": "Lg. cells",
-    "small_cells": "Sm. cells", "fibrosis": "Fibrosis",
+    "small_cells": "Sm. cells", "fibrosis": "Fibrosis", "necrosis": "Necrosis",
 }
 
 pair_rows = []
