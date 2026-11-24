@@ -6,6 +6,19 @@
 % locally and the sphere_XXXX folders it produces can be transferred to a
 % GPU machine for the diffusion simulation.
 %
+% !! 2026-11-18 -- CORRECTIF CELLULES MORTES (lib/packing/packsph_necrosis.m) !!
+%   Jusqu'ici, cellType et kappa etaient ecrits dans l'ordre NON trie alors que
+%   les spheres sortent du packer triees par rayon decroissant : les etiquettes
+%   "morte" ne tombaient pas sur les spheres gonflees. Toutes les geometries a
+%   f_alive < 1 generees avant cette date (campagne d'optimisation V5 : bloc
+%   necrose et bras kappa_alive / swelling_factor) sont concernees ; celles a
+%   f_alive = 1 ne le sont pas. packing() reordonne maintenant les etiquettes et
+%   verifie l'alignement apres empilement.
+%   Ce script n'a pas pu etre relance depuis le correctif (licence MATLAB
+%   indisponible) : les campagnes de 2026-11 sont generees par
+%   python_generation/generate_geometries.py, qui porte la meme chaine (verifiee
+%   a l'octet contre les sorties MATLAB par python_generation/test_regression_matlab.py).
+%
 % Changes vs V3:
 % - kappa_dead and f_alive are now free Sobol parameters (were fixed/absent
 %   in V3). kappa_alive and swelling_factor (necrotic:viable radius ratio)

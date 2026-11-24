@@ -39,8 +39,19 @@ Sorties (dans Acquisition_Opti/) :
                                        (y compris les spheres retirees pour
                                        signal negatif, colonne dropped_negative)
 
+Correctif necrose (nov. 2026)
+-----------------------------
+Dans la campagne d'octobre, cellType et kappa n'etaient pas alignes sur les
+spheres triees (kappa_dead sur des spheres au hasard) : les 1576 spheres a
+f_alive < 1 ont ete re-empaquetees (campagne necrosis_fix, memes numeros de
+sphere) et re-simulees sur GPU. Par defaut, pour ces spheres, la geometrie est
+lue dans --fix-geom et le signal dans les sig_diffusion.txt bruts de --fix-res
+(moyenne sur les directions, en nombre de marcheurs comme les CSV) ; les autres
+spheres (f_alive = 1) gardent les CSV d'octobre. --no-fix redonne l'ancienne LUT.
+Les anciennes sorties sont archivees dans archive_LUT_pre_gpu_nov2026/.
+
 Usage:
-    python build_lut_V5.py [--geom DOSSIER]
+    python build_lut_V5.py [--geom DOSSIER] [--fix-geom DOSSIER --fix-res DOSSIER | --no-fix]
 """
 
 import argparse
@@ -56,6 +67,9 @@ ROOT = os.path.dirname(THIS_DIR)
 CSV_DIR = os.path.join(ROOT, "monte-carlo-simulation-sphere-PGSE-main", "data",
                        "AMBER-opti-10-26")
 GEOM_DEFAULT = r"C:/Users/maely/AMBER_geometries/AMBER_maelyne/lognorm_population_V5_optimisation"
+FIX_GEOM_DEFAULT = r"C:/Users/maely/AMBER_geometries/AMBER_maelyne/lognorm_population_V5_optimisation_necrosisfix"
+FIX_RES_DEFAULT = r"C:/Users/maely/AMBER_geometries/results_maelyne-nov2026/lognorm_population_V5_optimisation_necrosisfix"
+NPAR = 1e5
 
 ARMS = {  # bras -> (fichier CSV, valeur attendue de sensitivity_dim.txt)
     "main":                  ("necrosis_LUT2_main_2026-10-04.csv", "none"),
@@ -134,7 +148,18 @@ def read_sequence(simdir, sig_cols):
                 n_bval=len(bvals), n_del=len(TDs))
 
 
-def main(geom_dir):
+def raw_signal(resdir, simdir, n_TD, n_b):
+    """sig_diffusion.txt brut -> moyenne sur les directions, ordre TD-majeur / b-mineur
+    (celui des colonnes CSV), en nombre de marcheurs comme les CSV."""
+    sig = _read_txt(os.path.join(resdir, "sig_diffusion.txt"))
+    n_bvec = sig.size // (n_TD * n_b)
+    assert n_bvec * n_TD * n_b == sig.size, resdir
+    assert int(_read_txt(os.path.join(simdir, "gradient_Nbtab.txt"))[0]) == n_b * n_bvec, simdir
+    # ordre MATLAB [n_bvec, n_bval, n_TD] colonne-majeur -> numpy (TD, b, bvec)
+    return sig.reshape(n_TD, n_b, n_bvec).mean(axis=2).ravel()
+
+
+def main(geom_dir, fix_geom=None, fix_res=None):
     frames = []
     for arm, (fname, _) in ARMS.items():
         df = pd.read_csv(os.path.join(CSV_DIR, fname))
@@ -146,11 +171,30 @@ def main(geom_dir):
     sig_cols = [c for c in df.columns if c.startswith("sig_")]
     print(f"{len(df)} lignes CSV ({', '.join(f'{a} {n}' for a, n in df['arm'].value_counts().items())})")
 
+    # Spheres corrigees (necrosis_fix) : geometrie et signal pris dans la nouvelle campagne
+    fixed = set()
+    if fix_geom:
+        fixed = {d for d in os.listdir(fix_geom) if d.startswith("sphere_")}
+        missing = fixed - set(df["sphere_id"])
+        assert not missing, f"spheres necrosis_fix absentes des CSV : {sorted(missing)[:5]}"
+    df["source"] = np.where(df["sphere_id"].isin(fixed), "gpu_nov2026_necrosisfix", "csv_oct2026")
+
     rows = []
     for sid in df["sphere_id"]:
-        rows.append(measure_geometry(os.path.join(geom_dir, sid)))
+        rows.append(measure_geometry(os.path.join(fix_geom if sid in fixed else geom_dir, sid)))
     df = pd.concat([df, pd.DataFrame(rows)], axis=1)
     seq = read_sequence(os.path.join(geom_dir, df["sphere_id"].iloc[0]), sig_cols)
+    if fixed:
+        seq_fix = read_sequence(os.path.join(fix_geom, sorted(fixed)[0]), sig_cols)
+        assert all(np.allclose(seq[k], seq_fix[k]) for k in ("bval", "TD", "delta")), "sequences differentes"
+        m_fix = df["sphere_id"].isin(fixed).to_numpy()
+        df.loc[m_fix, sig_cols] = np.stack([
+            raw_signal(os.path.join(fix_res, sid), os.path.join(fix_geom, sid), seq["n_del"], seq["n_bval"])
+            for sid in df.loc[m_fix, "sphere_id"]])
+        print(f"Spheres necrosis_fix remplacees : {m_fix.sum()} "
+              f"({', '.join(f'{a} {n}' for a, n in df.loc[m_fix, 'arm'].value_counts().items())})")
+        assert (df.loc[m_fix, "f_alive_meas"] < 1).all(), "sphere corrigee a f_alive = 1"
+        assert (df.loc[~m_fix, "f_alive_meas"] >= 1 - 1e-9).all(), "sphere a f_alive < 1 non corrigee"
 
     # ── Controles de jointure ─────────────────────────────────────────────
     expected_dim = df["arm"].map({a: d for a, (_, d) in ARMS.items()})
@@ -207,7 +251,10 @@ def main(geom_dir):
     assert len(ka) == 1 and len(sw) == 1, (ka, sw)
 
     params_note = "[f, Dex, rmean, rsd, kappa_dead, f_alive] -- f, rmean, rsd, f_alive MESURES sur la geometrie"
+    source_note = ("CSV oct. 2026 + spheres f_alive < 1 re-simulees (GPU nov. 2026, necrosis_fix)"
+                   if fixed else "CSV oct. 2026 (avant correctif necrose)")
     sio.savemat(OUT_MAIN, {
+        "source": source_note,
         "params": params[m], "signals_4D": sig[m],
         "sphere_id": df.loc[m, "sphere_id"].to_numpy(object),
         "params_nominal": df.loc[m, ["f", "Dex_um2_per_ms", "rmean_um", "rsd_um",
@@ -219,6 +266,7 @@ def main(geom_dir):
 
     s = ((df["arm"] != "main") & ~neg).to_numpy()
     sio.savemat(OUT_SENS, {
+        "source": source_note,
         "params": params[s], "signals_4D": sig[s],
         "sphere_id": df.loc[s, "sphere_id"].to_numpy(object),
         "kappa_alive": df.loc[s, "kappa_alive"].to_numpy(float),
@@ -232,7 +280,7 @@ def main(geom_dir):
     coord_cols = ["sphere_id", "arm", "phenotype_label_geom", "Dex_um2_per_ms",
                   "kappa_dead", "kappa_alive", "swelling_factor",
                   "f", "f_meas", "rmean_um", "rmean_meas", "rsd_um", "rsd_meas",
-                  "f_alive", "f_alive_meas", "n_cells", "dropped_negative"]
+                  "f_alive", "f_alive_meas", "n_cells", "dropped_negative", "source"]
     df[coord_cols].rename(columns={"f": "f_nom", "rmean_um": "rmean_nom",
                                    "rsd_um": "rsd_nom", "f_alive": "f_alive_nom",
                                    "phenotype_label_geom": "phenotype_label"}
@@ -247,4 +295,8 @@ def main(geom_dir):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--geom", default=GEOM_DEFAULT)
-    main(ap.parse_args().geom)
+    ap.add_argument("--fix-geom", default=FIX_GEOM_DEFAULT)
+    ap.add_argument("--fix-res", default=FIX_RES_DEFAULT)
+    ap.add_argument("--no-fix", action="store_true", help="ancienne LUT, sans le correctif necrose")
+    a = ap.parse_args()
+    main(a.geom, None if a.no_fix else a.fix_geom, None if a.no_fix else a.fix_res)

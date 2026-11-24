@@ -67,6 +67,23 @@ classdef packsph_necrosis < handle
             % Initial position and rescaled outer radius
             rinit_adj = rinit+gap/2;
             maxdensity_adj = maxdensity*sum(rinit_adj.^3)/sum(rinit.^3);
+            % CORRECTIF 2026-11-18 -- alignement des etiquettes sur les spheres.
+            % initposition trie les rayons par ordre decroissant avant de les donner
+            % au packer, et le packer les rend dans ce meme ordre : la sphere i de
+            % phantom_rCir.txt est le i-eme plus grand rayon. cellType et
+            % kappa_values arrivaient dans l'ordre NON trie, si bien que le code CUDA
+            % (qui lit cellType(i) pour la sphere i) attribuait l'etiquette "morte"
+            % -- donc kappa_dead -- a des spheres prises au hasard, et non aux
+            % spheres gonflees (rapport des rayons morts/vivants mesure a 0.94-0.99
+            % au lieu de 1.2 sur la campagne d'optimisation V5). On reordonne donc
+            % les etiquettes avec la MEME permutation que initposition (sort est
+            % stable : ordre identique a celui de initposition).
+            [~, order] = sort(rinit_adj(:), 'descend');
+            rinit_sorted = rinit_adj(order);
+            if mixedPopulation
+                cellType = cellType(order);
+                kappa_values = kappa_values(order);
+            end
             this.initposition(rinit_adj,root);
             N = length(rinit_adj);
             
@@ -151,6 +168,20 @@ classdef packsph_necrosis < handle
             % Calculate field-of-view in micron
             res = mean(rinit_adj)/mean(rc);
             rc = rc-gap/res/2;
+
+            % Controle de l'alignement (CORRECTIF 2026-11-18). Le packer fait croitre
+            % chaque sphere proportionnellement a son rayon initial (taux de
+            % croissance = rayon dans read.dat), puis le recalage est homothetique :
+            % rc doit donc etre proportionnel a rinit_sorted, sphere par sphere. Si
+            % l'ordre de sortie du packer differait de l'ordre trie, les etiquettes
+            % ne seraient plus alignees : on s'arrete.
+            ratio = (rc + gap/res/2) ./ rinit_sorted(:);
+            if max(abs(ratio/mean(ratio) - 1)) > 1e-6
+                error('packsph:labelAlignment', ...
+                    ['Les rayons empaquetes ne sont pas proportionnels aux rayons ' ...
+                     'initiaux tries (ecart relatif max %.3g) : l''alignement des ' ...
+                     'etiquettes cellType n''est pas garanti.'], max(abs(ratio/mean(ratio) - 1)));
+            end
             
             % Fraction REELLEMENT empaquetee. Elle peut rester sous la cible quand
             % l'empilement se bloque (~0.67 pour des spheres polydisperses, moins

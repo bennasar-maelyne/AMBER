@@ -99,7 +99,7 @@ CATALOG = [
         # fibrose), question clinique progression vs effet du traitement.
         "name":  "fibrosis",
         "block": "S",
-        "label": "Treatment-related",
+        "label": "Treatment-related changes",
         "bounds": {
             "f":     (0.05, 0.30),   # faible cellularite (Josh ligne 4)
             "Dex":   (1.6,  2.2),    # effectif ; ADC 1.21-1.76 vs TRA 1.53 +- 0.28
