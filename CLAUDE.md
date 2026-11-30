@@ -52,13 +52,14 @@ Histologie (QuPath)          LUT Monte Carlo (RMS)
 
 | Fichier | Rôle |
 |---|---|
-| `Validation/Average_signal.py` | Pipeline principal (version .py de Average_signal.ipynb) |
-| `Validation/combined.ipynb` | Comparaison visuelle DWI mesuré vs simulé — **à convertir en .py et mettre à jour** |
-| `monte-carlo-simulation-sphere-PGSE-main/` | Code MATLAB de simulation Monte Carlo (RMS) |
-| `Validation/signal_results_spatial_bootstrap.json` | Bootstrap spatial : Dex par (patient, TD) depuis df_summary |
-| `Validation/signal_results_geom.json` | Signaux pour géométries extrêmes (spécificité) |
-| `amber/DWI_opt.ipynb` | Outil d'optimisation des paramètres d'acquisition |
-| `Paper/Paper_v2.docx` | Brouillon article scientifique |
+| `Paper-revision/p1_1d_revalidate.py`, `s2_s3_profile_ci.py`, `fig_validation_bootstrap.py` | Moteur de validation actuel (Table 3, RMSE_norm, Fig 2, Fig 4, S1, S3, S4) |
+| `Validation_histo/lut_utils.py`, `build_lut_val.py`, `combined.py` (Fig 3), `fig_qupath_panel.py` (Fig 1) | Utilitaires, construction de LUT1, figures |
+| `Validation_histo/archive/` | Ancien pipeline (`Average_signal.py`), identifiabilité FIM/MCMC, études sur l'ancienne LUT1 |
+| `Acquisition_Opti/opt_engine.py`, `gmax_analysis.py`, `standard_protocol.py`… | Optimisation (Table 4, Fig 5–6, supplément) ; `Acquisition_Opti/archive/` : approches non retenues |
+| `monte-carlo-simulation-sphere-PGSE-main/` | Génération des géométries (Python et MATLAB V4), RMS CUDA, extraction des LUT |
+| `Paper/Drafts/Paper_v6.docx`, `Supplementary_Material_v4.docx` | Article et supplément envoyés à l'équipe |
+
+Tag `archive-2026-11` : état complet de `dev_mae` avant le tri de novembre 2026.
 
 ---
 
@@ -114,4 +115,4 @@ Histologie (QuPath)          LUT Monte Carlo (RMS)
 - Branche de travail principale : `dev_mae`
 - LUT chargée via `h5py` (MATLAB v7.3) — axes transposés par rapport à l'ancien format
 - `Average_signal.py` : ~2982 lignes — lire par chunks avec offset/limit
-- `df_summary` est la source de vérité pour les résultats d'inférence (Dex_best, k_det_best, CIs)
+- Depuis la LUT de validation GPU (nov. 2026), les chiffres de validation de l'article viennent de `Paper-revision/results/` (`s2_per_roi_ci.csv`, `s2_table3.csv`, `rmse_norm_per_roi.csv`, `validation_bootstrap.csv`), produits par `Paper-revision/p1_1d_revalidate.py`, `s2_s3_profile_ci.py` et `fig_validation_bootstrap.py`. `Validation_histo/df_summary.csv` (sept. 2026, ancienne LUT) ne sert plus que de liste des 8 ROIs ; ses valeurs sont obsolètes.
