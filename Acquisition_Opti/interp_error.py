@@ -59,6 +59,7 @@ SENS_PATH = os.path.join(THIS_DIR, "lookup_table_V5_sensitivity.mat")
 RES_NPZ = os.path.join(THIS_DIR, "results", "opt_results.npz")
 OUT_SUM = os.path.join(THIS_DIR, "results", "interp_error_summary.csv")
 OUT_CNR = os.path.join(THIS_DIR, "results", "interp_error_cnr_check.csv")
+OUT_POOL = os.path.join(THIS_DIR, "results", "interp_error_pooled_median.csv")   # chiffres du §2.3
 FIG_DIR = os.path.join(THIS_DIR, "Figures", "interp_error")
 os.makedirs(FIG_DIR, exist_ok=True)
 
@@ -245,13 +246,16 @@ def main():
     print(f"  plancher MC : <= {SIGMA_MC_MAX:.4f}")
     # Chiffres de la legende de S6 : ce que la figure trace (mediane par (b, TD))
     print("\nLegende S6 (mediane par (b, TD), meme selection que la figure) :")
+    pooled = []
     for k in "SN":
         method = FIG_METHOD[k]
         r = summ[(summ.block == k) & (summ.method == method)]
         ratio = r["median"].values / sn[np.searchsorted(TD, r.TD.values)]
         e = loo[k]["err_dom"] if method == "LOO_phenotypes" else loo[k]["err"]
+        pooled.append(dict(block=k, method=method, n=len(e), pooled_median=float(np.median(e))))
         print(f"  bloc {k} [{method}] n={len(e)} : mediane globale {np.median(e):.4f} ; "
               f"mediane / bruit niveau 2 <= {ratio.max():.2f}")
+    pd.DataFrame(pooled).to_csv(OUT_POOL, index=False, float_format="%.5f")
 
     # ── 3. Test au niveau de la decision ────────────────────────────────
     R = np.load(RES_NPZ)
@@ -282,8 +286,8 @@ def main():
         print(f"  {r.pair:30s} b {r.b_star:g} TD {r.TD_range} -> b {r.b_star_interp:g} "
               f"TD {r.TD_range_interp}  (CNR {r.CNR:.2f} -> {r.CNR_interp:.2f})")
 
-    fig_interp_error(summ, TD)
-    print(f"\n-> {OUT_SUM}\n-> {OUT_CNR}\n-> {FIG_DIR}")
+    fig_interp_error(summ, TD, pd.read_csv(OUT_POOL))
+    print(f"\n-> {OUT_SUM}\n-> {OUT_CNR}\n-> {OUT_POOL}\n-> {FIG_DIR}")
 
 
 # Selection tracee par panneau de S6 : le bloc 4D est restreint aux domaines du
@@ -292,19 +296,22 @@ def main():
 FIG_METHOD = {"S": "LOO_phenotypes", "N": "LOO"}
 
 
-def fig_interp_error(summ, TD):
-    """Supplement S6 : mediane du LOO par (b, TD). (A) bloc 4D, domaines du catalogue ;
-    (B) bloc 6D entier. Les p95 et les controles independants restent dans le CSV."""
+def fig_interp_error(summ, TD, pooled):
+    """Supplement S2 : mediane du LOO par (b, TD). (A) bloc 4D, domaines du catalogue ;
+    (B) bloc 6D entier. Tirets gris : mediane globale (toutes b, TD) citee au §2.3.
+    Les p95 et les controles independants restent dans le CSV."""
+    pooled = pooled.set_index("block")["pooled_median"]
     fig, axes = plt.subplots(1, 2, figsize=(FIG_W, 0.42 * FIG_W), constrained_layout=True,
                              sharey=True)
     sn = sigma_noise(TD)
-    panels = ((axes[0], "S", "A", "4D, scenario domains"),
-              (axes[1], "N", "B", "6D (necrosis), whole block"))
-    for ax, k, letter, title in panels:
+    # Contenu des panneaux (4D domaines / 6D bloc entier) : décrit dans la légende de S2
+    for ax, k, letter in ((axes[0], "S", "A"), (axes[1], "N", "B")):
         r = summ[(summ.block == k) & (summ.method == FIG_METHOD[k])]
         for ti, td in enumerate(TD):
             rr = r[r.TD == td]
-            ax.plot(rr.b, rr["median"], color=TD_COLORS[ti], lw=1.4, label=f"{td:.0f} ms")
+            ax.plot(rr.b, rr["median"], color=TD_COLORS[ti], lw=1.4, label=f"TD {td:.0f} ms")
+        # Mediane globale (toutes b, TD) : 0,004 (4D) et ~2,5 fois plus (6D), §2.3
+        ax.axhline(pooled[k], color=MUTED, lw=1.2, ls="--", label="median over all (b, TD)")
         ax.axhline(sn[0], color=INK, lw=1, ls="-.")
         ax.axhline(SIGMA_MC_MAX, color=MUTED, lw=1, ls=":")
         ax.set_yscale("log")
@@ -312,16 +319,14 @@ def fig_interp_error(summ, TD):
         ax.set_xlim(0, 3.6)
         ax.set_xlabel("b (ms/µm²)")
         ax.set_title(f"({letter})", loc="left", fontsize=12, fontweight="bold", color=INK)
-        ax.set_title(title, loc="right", fontsize=9, color=INK)
-    axes[0].set_ylabel("Median |S_interp − S_sim|  (S/S0)")
+    axes[0].set_ylabel("Median absolute error (S/S₀)")
     # Etiquettes des lignes de reference, la ou aucune courbe ne passe
     axes[0].text(0.03, sn[0] * 1.12, "level-2 noise (lowest, TD 20 ms)", color=INK, fontsize=8,
                  transform=axes[0].get_yaxis_transform(), va="bottom")
     axes[1].text(0.97, SIGMA_MC_MAX * 0.88, "MC floor", color=MUTED, fontsize=8,
                  transform=axes[1].get_yaxis_transform(), va="top", ha="right")
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, [f"TD {lab}" for lab in labels], loc="outside lower center", ncol=5,
-               fontsize=8, frameon=False)
+    fig.legend(handles, labels, loc="outside lower center", ncol=3, fontsize=8, frameon=False)
     fig.savefig(os.path.join(FIG_DIR, "fig_interp_error.png"), dpi=300)
     plt.close(fig)
 

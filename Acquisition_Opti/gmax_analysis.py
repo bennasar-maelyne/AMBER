@@ -183,7 +183,7 @@ def fig_feasibility(TD, bval, delta):
     T, B = np.meshgrid(TD, bval, indexing="ij")
     G = required_gradient(B, T, delta)
     fig, ax = plt.subplots(figsize=(FIG_W, 0.40 * FIG_W), constrained_layout=True)
-    im = ax.imshow(G, cmap=CMAP, origin="lower", aspect="auto", vmin=0, vmax=G.max())
+    im = ax.imshow(G, cmap=CMAP_WARM, origin="lower", aspect="auto", vmin=0, vmax=G.max())
     for ti in range(len(TD)):
         for bi in range(len(bval)):
             ax.text(bi, ti, f"{G[ti, bi]:.0f}", ha="center", va="center",
