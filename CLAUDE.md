@@ -61,6 +61,8 @@ Histologie (QuPath)          LUT Monte Carlo (RMS)
 
 Tag `archive-2026-11` : état complet de `dev_mae` avant le tri de novembre 2026.
 
+**Dépôt de référence pour l'article : `histo-mc-dwi-opt`** (à côté d'AMBER, GitHub `bennasar-maelyne/histo-mc-dwi-opt`, privé). Il reproduit toutes les figures et tables (test `tests/test_non_regression.py`). Les copies dans AMBER restent exécutables (décision de Maëlyne) mais peuvent devenir obsolètes : toute modification destinée à l'article se fait d'abord dans `histo-mc-dwi-opt`.
+
 ---
 
 ## Ce qui est implémenté dans Average_signal.py

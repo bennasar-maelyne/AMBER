@@ -630,7 +630,7 @@ def generate(campaign, only=None, root=DATA_ROOT, resume=True):
     print('Campagne %s : %d spheres, sequence %s (TD %s ms, delta %g ms, %d b x %d directions)'
           % (campaign, len(rows), seq['name'], seq['TD'], seq['pulse_width'], len(seq['bval']), len(bvec)))
     free = shutil.disk_usage(root).free
-    need = len(rows) * 24e6 * 1.1
+    need = len(only if only else rows) * 24e6 * 1.1        # spheres reellement generees
     print('Place : %.1f Go estimes | %.1f Go disponibles' % (need / 2 ** 30, free / 2 ** 30))
     if free < need:
         raise RuntimeError('Place insuffisante.')
